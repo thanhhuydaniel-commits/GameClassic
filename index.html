@@ -210,6 +210,46 @@
               </button>
             </article>
 
+            <!-- Shooter Card (NEW ACTIVE GAME) -->
+            <article class="game-card game-card--active" aria-labelledby="shooter-card-title">
+              <div class="game-card-media game-card-media--shooter">
+                <div class="card-sticker-row">
+                  <span class="sticker sticker--pink">Phản xạ</span>
+                  <span class="sticker sticker--mint">Đang mở</span>
+                </div>
+                <svg viewBox="0 0 132 132" fill="none" aria-hidden="true">
+                  <circle cx="62" cy="68" r="42" fill="#eab308" stroke="#16213e" stroke-width="3.5" />
+                  <circle cx="62" cy="68" r="28" fill="#fefce8" stroke="#16213e" stroke-width="2.5" />
+                  <circle cx="62" cy="68" r="14" fill="#ef4444" stroke="#16213e" stroke-width="2.5" />
+                  <circle cx="62" cy="68" r="4.5" fill="#ffffff" />
+                  <g stroke="#16213e" stroke-width="3" stroke-linecap="round">
+                    <circle cx="96" cy="36" r="18" fill="#ffffff" />
+                    <path d="M96 14v10M96 48v10M74 36h10M108 36h10" />
+                    <circle cx="96" cy="36" r="3" fill="#ff7a00" stroke="none" />
+                  </g>
+                </svg>
+              </div>
+
+              <div class="game-card-body">
+                <h3 id="shooter-card-title" class="game-card-title">Bắn Bia</h3>
+                <p class="game-card-desc">
+                  Thi nhanh tay bắn vỡ bia Đồng, Bạc, Vàng ghi điểm và né Bom bẫy cùng 2 đến 6 người chơi.
+                </p>
+                <div class="chip-row" aria-label="Chế độ chơi">
+                  <span class="tag-chip">2–6 người</span>
+                  <span class="tag-chip">Đấu Bot</span>
+                  <span class="tag-chip">Online</span>
+                </div>
+              </div>
+
+              <button type="button" id="play-shooter-btn" class="card-cta-bar">
+                <span>Vào chơi Bắn Bia</span>
+                <svg class="icon-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </article>
+
             <!-- Chess Card (Coming Soon) -->
             <article class="game-card game-card--soon" aria-labelledby="chess-card-title" aria-disabled="true">
               <div class="game-card-media game-card-media--chess">
@@ -538,6 +578,233 @@
                 </div>
               </div>
             </aside>
+          </div>
+        </section>
+
+        <!-- ================= SHOOTER GAME (2–6 PLAYERS) ================= -->
+        <section id="shooter-view" class="game-view" hidden aria-labelledby="shooter-title">
+          <!-- STAGE 1: SETUP & ONLINE WAITING ROOM -->
+          <div id="shooter-setup-screen" class="caro-setup-screen">
+            <div class="setup-card setup-card--wide">
+              <div class="setup-header">
+                <button type="button" id="shooter-back-to-lobby-btn" class="btn btn--ghost btn--sm">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M19 12H5M11 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  <span>Sảnh</span>
+                </button>
+                <h1 id="shooter-title" class="game-heading">Bắn Bia Siêu Tốc</h1>
+              </div>
+
+              <!-- ONLY 2 MODES: Bot & Online -->
+              <div class="mode-switch" role="tablist" aria-label="Chế độ chơi Bắn Bia">
+                <button type="button" id="shooter-mode-bot-btn" class="mode-tab is-active" role="tab" aria-selected="true">
+                  Đấu Bot
+                </button>
+                <button type="button" id="shooter-mode-online-btn" class="mode-tab" role="tab" aria-selected="false">
+                  Online (2–6 người)
+                </button>
+              </div>
+
+              <!-- Nickname + Exclusive Color Picker (for Setup before entering room) -->
+              <div class="setup-panel">
+                <div class="field-group">
+                  <label for="shooter-nickname-input" class="field-label">Biệt danh của bạn</label>
+                  <input
+                    id="shooter-nickname-input"
+                    type="text"
+                    class="text-input"
+                    placeholder="VD: Thiện Xạ Pro, Trùm Bắn Bia..."
+                    maxlength="18"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="field-group">
+                  <span class="field-label">Chọn màu đại diện</span>
+                  <div id="shooter-color-palette" class="color-palette" role="group" aria-label="Kho màu nhân vật"></div>
+                </div>
+
+                <!-- Match Settings: Duration & Sets -->
+                <div class="two-col-fields">
+                  <div class="field-group" role="group" aria-label="Thời gian mỗi set">
+                    <span class="field-label">Thời gian / set</span>
+                    <div class="mini-pill-row">
+                      <button type="button" class="difficulty-btn shooter-duration-btn" data-duration="15" aria-pressed="false">15s</button>
+                      <button type="button" class="difficulty-btn shooter-duration-btn is-active" data-duration="30" aria-pressed="true">30s</button>
+                      <button type="button" class="difficulty-btn shooter-duration-btn" data-duration="45" aria-pressed="false">45s</button>
+                      <button type="button" class="difficulty-btn shooter-duration-btn" data-duration="60" aria-pressed="false">60s</button>
+                    </div>
+                  </div>
+                  <div class="field-group" role="group" aria-label="Số set đấu">
+                    <span class="field-label">Số set</span>
+                    <div class="mini-pill-row">
+                      <button type="button" class="difficulty-btn shooter-set-btn" data-sets="1" aria-pressed="false">1 set</button>
+                      <button type="button" class="difficulty-btn shooter-set-btn is-active" data-sets="3" aria-pressed="true">3 set</button>
+                      <button type="button" class="difficulty-btn shooter-set-btn" data-sets="5" aria-pressed="false">5 set</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- BOT OPTIONS -->
+              <div id="shooter-bot-options" class="setup-panel">
+                <div class="two-col-fields">
+                  <div class="field-group" role="group" aria-label="Số lượng Bot">
+                    <span class="field-label">Số lượng Bot (Tổng 2–6)</span>
+                    <div class="mini-pill-row">
+                      <button type="button" class="difficulty-btn shooter-bot-count-btn" data-bots="1" aria-pressed="false">1</button>
+                      <button type="button" class="difficulty-btn shooter-bot-count-btn" data-bots="2" aria-pressed="false">2</button>
+                      <button type="button" class="difficulty-btn shooter-bot-count-btn is-active" data-bots="3" aria-pressed="true">3</button>
+                      <button type="button" class="difficulty-btn shooter-bot-count-btn" data-bots="4" aria-pressed="false">4</button>
+                      <button type="button" class="difficulty-btn shooter-bot-count-btn" data-bots="5" aria-pressed="false">5</button>
+                    </div>
+                  </div>
+                  <div class="field-group" role="group" aria-label="Độ khó Bot">
+                    <span class="field-label">Độ khó Bot</span>
+                    <div class="difficulty-pills">
+                      <button type="button" class="difficulty-btn shooter-bot-diff-btn" data-difficulty="easy" aria-pressed="false">Dễ</button>
+                      <button type="button" class="difficulty-btn shooter-bot-diff-btn is-active" data-difficulty="medium" aria-pressed="true">TB</button>
+                      <button type="button" class="difficulty-btn shooter-bot-diff-btn" data-difficulty="hard" aria-pressed="false">Khó</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="target-legend" aria-label="Điểm từng loại bia">
+                  <span class="legend-chip legend-chip--bronze">Đồng +1</span>
+                  <span class="legend-chip legend-chip--silver">Bạc +2</span>
+                  <span class="legend-chip legend-chip--gold">Vàng +3</span>
+                  <span class="legend-chip legend-chip--bomb">Bom -2</span>
+                </div>
+
+                <button type="button" id="shooter-start-bot-btn" class="btn btn--primary btn--lg btn--full">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M8 5v14l11-7L8 5z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                  </svg>
+                  <span>Bắt đầu bắn bia</span>
+                </button>
+              </div>
+
+              <!-- ONLINE OPTIONS & WAITING ROOM -->
+              <div id="shooter-online-options" class="setup-panel" hidden>
+                <div class="notice-box notice-box--warn" id="shooter-firebase-notice" hidden>
+                  <strong>Chưa cấu hình Firebase (.env)</strong>
+                  <p>Điền thông số Firebase trong <code>.env</code> và cập nhật <code>database.rules.json</code> để chơi Online.</p>
+                </div>
+
+                <div id="shooter-online-join-box" class="room-controls">
+                  <button type="button" id="shooter-create-room-btn" class="btn btn--primary btn--lg btn--full">
+                    Tạo phòng mới (2–6 người)
+                  </button>
+                  <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
+                  <form id="shooter-join-form" class="join-form" novalidate>
+                    <label for="shooter-room-code-input" class="sr-only">Mã phòng</label>
+                    <input
+                      id="shooter-room-code-input"
+                      type="text"
+                      class="text-input code-input"
+                      placeholder="Nhập mã phòng (VD: K7P2M)"
+                      maxlength="6"
+                      autocomplete="off"
+                      autocapitalize="characters"
+                      spellcheck="false"
+                    />
+                    <button type="submit" id="shooter-join-room-btn" class="btn btn--orange">Vào phòng</button>
+                  </form>
+                </div>
+
+                <!-- 2–6 Player Online Waiting Room -->
+                <div id="shooter-waiting-lobby" class="waiting-lobby" hidden>
+                  <div class="room-code-display">
+                    <div>
+                      <span class="room-code-label">Mã phòng · <span id="shooter-waiting-config-summary">3 set · 30s/set</span></span>
+                      <strong id="shooter-active-room-code" class="room-code-value">-----</strong>
+                    </div>
+                    <div class="room-code-actions">
+                      <span class="room-badge room-badge--live" id="shooter-room-count-badge">1/6 người</span>
+                      <button type="button" id="shooter-copy-invite-btn" class="btn btn--ghost btn--sm">Copy link mời</button>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <span class="field-label">Đổi màu (màu đã có người chọn tự ẩn)</span>
+                    <div id="shooter-waiting-color-palette" class="color-palette" role="group" aria-label="Kho màu còn trống"></div>
+                  </div>
+
+                  <div id="shooter-waiting-players" class="waiting-players-list"></div>
+
+                  <div class="waiting-actions">
+                    <button type="button" id="shooter-online-ready-btn" class="btn btn--gold btn--full">Sẵn sàng</button>
+                    <button type="button" id="shooter-online-start-btn" class="btn btn--primary btn--full" disabled>Bắt đầu trận</button>
+                    <p id="shooter-wait-host-msg" class="wait-host-msg" hidden>Tất cả đã sẵn sàng — chờ chủ phòng bấm Bắt đầu...</p>
+                    <button type="button" id="shooter-leave-room-btn" class="btn btn--danger-ghost btn--full btn--sm">Rời phòng</button>
+                  </div>
+                </div>
+
+                <p id="shooter-feedback-msg" class="feedback-msg" role="alert" aria-live="polite" hidden></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- STAGE 2: SHOOTING ARENA (Locked 100dvh on Desktop) -->
+          <div id="shooter-play-screen" class="shooter-arena-layout" hidden>
+            <div class="shooter-arena-main">
+              <div class="shooter-hud-bar">
+                <span id="shooter-set-badge" class="sticker sticker--yellow">Set 1/3</span>
+                <div class="target-legend target-legend--compact">
+                  <span class="legend-chip legend-chip--bronze">+1</span>
+                  <span class="legend-chip legend-chip--silver">+2</span>
+                  <span class="legend-chip legend-chip--gold">+3</span>
+                  <span class="legend-chip legend-chip--bomb">Bom -2</span>
+                </div>
+                <span id="shooter-timer" class="shooter-timer">30s</span>
+              </div>
+
+              <div id="shooter-arena-stage" class="shooter-stage" role="application" aria-label="Đấu trường bắn bia">
+                <div id="shooter-arena-overlay" class="shooter-overlay" hidden>
+                  <div class="shooter-overlay-card">
+                    <h2 id="shooter-overlay-title" class="shooter-overlay-title">Hết Set!</h2>
+                    <p id="shooter-overlay-sub" class="shooter-overlay-sub">Chuẩn bị set tiếp theo...</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <aside class="shooter-sidebar" aria-label="Bảng điểm trực tiếp">
+              <div class="panel-card">
+                <h2 class="panel-title">Bảng điểm trực tiếp</h2>
+                <div id="shooter-live-scores" class="live-scores-list"></div>
+              </div>
+              <button type="button" id="shooter-exit-play-btn" class="btn btn--ghost btn--full">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                Thoát trận
+              </button>
+            </aside>
+          </div>
+
+          <!-- STAGE 3: PODIUM LEADERBOARD & UNANIMOUS N/N REMATCH -->
+          <div id="shooter-result-screen" class="caro-setup-screen" hidden>
+            <div class="setup-card setup-card--wide">
+              <div id="shooter-champion-banner" class="champion-banner"></div>
+
+              <div class="field-group">
+                <span class="field-label">Bảng xếp hạng chung cuộc</span>
+                <div id="shooter-leaderboard-list" class="podium-list"></div>
+              </div>
+
+              <p id="shooter-rematch-status" class="wait-host-msg" hidden></p>
+
+              <div class="waiting-actions">
+                <button type="button" id="shooter-rematch-btn" class="btn btn--primary btn--lg btn--full">
+                  Chơi lại ngay
+                </button>
+                <button type="button" id="shooter-exit-result-btn" class="btn btn--ghost btn--full">
+                  Thoát về cài đặt
+                </button>
+              </div>
+            </div>
           </div>
         </section>
       </main>
