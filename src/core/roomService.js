@@ -31,9 +31,18 @@ export function normalizeRoomCode(raw) {
     .slice(0, 6);
 }
 
+export function sanitizePlayerName(raw, fallback = 'Người chơi') {
+  const cleaned = String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 18);
+  return cleaned || fallback;
+}
+
 /**
  * Reusable multiplayer room service for turn-based board games (Caro, Chess, etc.).
- * Syncs only move deltas via onChildAdded and cleans up stale rooms with onDisconnect().
+ * Supports temporary player nicknames, Ready checks in waiting room, move deltas via onChildAdded,
+ * and automatic stale-room cleanup with onDisconnect().
  */
 export class RoomService {
   constructor() {
@@ -56,7 +65,7 @@ export class RoomService {
     return services.db;
   }
 
-  async createRoom(gameType = 'caro') {
+  async createRoom(gameType = 'caro', playerName = '') {
     const db = this._requireDb();
     const user = await ensureAnonymousUser();
     await this.leaveRoom();
@@ -76,6 +85,7 @@ export class RoomService {
     }
 
     const now = Date.now();
+    const safeName = sanitizePlayerName(playerName, 'Người chơi X');
     const roomRef = ref(db, `rooms/${roomCode}`);
     await set(roomRef, {
       game: gameType,
@@ -85,7 +95,7 @@ export class RoomService {
       round: 1,
       createdAt: now,
       players: {
-        X: { uid: user.uid, joinedAt: now },
+        X: { uid: user.uid, name: safeName, ready: false, joinedAt: now },
       },
       rematch: {
         X: false,
@@ -93,7 +103,6 @@ export class RoomService {
       },
     });
 
-    // Auto-remove room if host disconnects before anyone finishes or leaves
     this.disconnectRef = onDisconnect(roomRef);
     await this.disconnectRef.remove();
 
@@ -101,10 +110,10 @@ export class RoomService {
     this.myRole = 'X';
     this.myUid = user.uid;
 
-    return { roomCode, role: 'X', uid: user.uid };
+    return { roomCode, role: 'X', uid: user.uid, name: safeName };
   }
 
-  async joinRoom(rawCode, expectedGame = 'caro') {
+  async joinRoom(rawCode, expectedGame = 'caro', playerName = '') {
     const db = this._requireDb();
     const user = await ensureAnonymousUser();
     const roomCode = normalizeRoomCode(rawCode);
@@ -131,7 +140,7 @@ export class RoomService {
       this.activeRoomCode = roomCode;
       this.myRole = 'X';
       this.myUid = user.uid;
-      return { roomCode, role: 'X', uid: user.uid };
+      return { roomCode, role: 'X', uid: user.uid, name: roomData.players.X.name || 'Người chơi X' };
     }
 
     // Re-enter if already Player O
@@ -139,23 +148,22 @@ export class RoomService {
       this.activeRoomCode = roomCode;
       this.myRole = 'O';
       this.myUid = user.uid;
-      return { roomCode, role: 'O', uid: user.uid };
+      return { roomCode, role: 'O', uid: user.uid, name: roomData.players.O.name || 'Người chơi O' };
     }
 
-    // Atomically claim Player O slot
     const now = Date.now();
+    const safeName = sanitizePlayerName(playerName, 'Người chơi O');
     const playerORef = ref(db, `rooms/${roomCode}/players/O`);
     const txResult = await runTransaction(playerORef, (current) => {
-      if (current !== null) return; // Abort: slot already taken
-      return { uid: user.uid, joinedAt: now };
+      if (current !== null) return; // Slot already taken
+      return { uid: user.uid, name: safeName, ready: false, joinedAt: now };
     });
 
     if (!txResult.committed) {
       throw new Error(`Phòng ${roomCode} đã đủ 2 người chơi.`);
     }
 
-    await update(roomRef, { status: 'playing' });
-
+    // Stay in 'waiting' status until both players click Ready and host clicks Start
     this.disconnectRef = onDisconnect(ref(db, `rooms/${roomCode}/status`));
     await this.disconnectRef.set('abandoned');
 
@@ -163,7 +171,23 @@ export class RoomService {
     this.myRole = 'O';
     this.myUid = user.uid;
 
-    return { roomCode, role: 'O', uid: user.uid };
+    return { roomCode, role: 'O', uid: user.uid, name: safeName };
+  }
+
+  async setReady(isReady) {
+    if (!this.activeRoomCode || !this.myRole) return;
+    const db = this._requireDb();
+    await set(ref(db, `rooms/${this.activeRoomCode}/players/${this.myRole}/ready`), Boolean(isReady));
+  }
+
+  async startMatch() {
+    if (!this.activeRoomCode || this.myRole !== 'X') {
+      throw new Error('Chỉ chủ phòng (Quân X) mới có thể bấm bắt đầu.');
+    }
+    const db = this._requireDb();
+    await update(ref(db, `rooms/${this.activeRoomCode}`), {
+      status: 'playing',
+    });
   }
 
   subscribeRoom(roomCode, { onRoomMeta, onMoveAdded, onRoomDeleted }) {

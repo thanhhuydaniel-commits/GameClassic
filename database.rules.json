@@ -7,7 +7,7 @@
       ".write": false,
       "$roomId": {
         ".read": "auth != null && $roomId.matches(/^[A-Z0-9]{4,6}$/)",
-        ".write": "auth != null && $roomId.matches(/^[A-Z0-9]{4,6}$/) && ((!data.exists() && newData.exists() && newData.child('players/X/uid').val() === auth.uid && newData.child('status').val() === 'waiting' && newData.child('turn').val() === 'X' && !newData.child('moves').exists() && !newData.child('players/O').exists()) || (data.exists() && !newData.exists() && data.child('players/X/uid').val() === auth.uid))",
+        ".write": "auth != null && $roomId.matches(/^[A-Z0-9]{4,6}$/) && ((!data.exists() && newData.exists() && newData.child('players/X/uid').val() === auth.uid && newData.child('players/X/ready').val() === false && newData.child('status').val() === 'waiting' && newData.child('turn').val() === 'X' && !newData.child('moves').exists() && !newData.child('players/O').exists()) || (data.exists() && !newData.exists() && data.child('players/X/uid').val() === auth.uid))",
         ".validate": "newData.hasChildren(['game', 'status', 'turn', 'round', 'createdAt', 'players'])",
         "game": {
           ".validate": "newData.isString() && (newData.val() === 'caro' || newData.val() === 'chess') && (!data.exists() || newData.val() === data.val())"
@@ -17,7 +17,7 @@
         },
         "status": {
           ".write": "auth != null && data.parent().exists() && (data.parent().child('players/X/uid').val() === auth.uid || data.parent().child('players/O/uid').val() === auth.uid)",
-          ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'playing' || newData.val() === 'finished' || newData.val() === 'abandoned')"
+          ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'finished' || newData.val() === 'abandoned' || (newData.val() === 'playing' && ((data.val() === 'waiting' && data.parent().child('players/X/uid').val() === auth.uid && data.parent().child('players/X/ready').val() === true && data.parent().child('players/O/ready').val() === true) || data.val() === 'finished')))"
         },
         "turn": {
           ".write": "auth != null && data.parent().exists() && ((data.val() === 'X' && data.parent().child('players/X/uid').val() === auth.uid) || (data.val() === 'O' && data.parent().child('players/O/uid').val() === auth.uid) || (!newData.parent().child('moves').exists() && (data.parent().child('players/X/uid').val() === auth.uid || data.parent().child('players/O/uid').val() === auth.uid)))",
@@ -33,16 +33,40 @@
         },
         "players": {
           "X": {
-            ".validate": "!data.exists() && newData.hasChildren(['uid', 'joinedAt'])",
-            "uid": { ".validate": "newData.isString() && newData.val().length <= 128" },
-            "joinedAt": { ".validate": "newData.isNumber()" },
+            ".validate": "newData.hasChildren(['uid', 'joinedAt', 'name', 'ready'])",
+            "uid": {
+              ".validate": "newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val())"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())"
+            },
+            "name": {
+              ".write": "auth != null && data.parent().child('uid').val() === auth.uid",
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "ready": {
+              ".write": "auth != null && data.parent().child('uid').val() === auth.uid",
+              ".validate": "newData.isBoolean()"
+            },
             "$other": { ".validate": false }
           },
           "O": {
-            ".write": "auth != null && !data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && data.parent().child('X/uid').val() !== auth.uid",
-            ".validate": "newData.hasChildren(['uid', 'joinedAt'])",
-            "uid": { ".validate": "newData.isString() && newData.val().length <= 128" },
-            "joinedAt": { ".validate": "newData.isNumber()" },
+            ".write": "auth != null && !data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && newData.child('ready').val() === false && data.parent().child('X/uid').val() !== auth.uid",
+            ".validate": "newData.hasChildren(['uid', 'joinedAt', 'name', 'ready'])",
+            "uid": {
+              ".validate": "newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val())"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())"
+            },
+            "name": {
+              ".write": "auth != null && data.parent().child('uid').val() === auth.uid",
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "ready": {
+              ".write": "auth != null && data.parent().child('uid').val() === auth.uid",
+              ".validate": "newData.isBoolean()"
+            },
             "$other": { ".validate": false }
           },
           "$other": { ".validate": false }

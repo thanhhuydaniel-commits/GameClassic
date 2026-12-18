@@ -1,8 +1,10 @@
 import { CaroModel } from './caroModel.js';
 import { CaroView } from './caroView.js';
 import { chooseCaroMove } from './caroAi.js';
-import { RoomService, normalizeRoomCode } from '../../core/roomService.js';
+import { RoomService, normalizeRoomCode, sanitizePlayerName } from '../../core/roomService.js';
 import { sound } from '../../core/sound.js';
+
+const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
 
 const DIFFICULTY_LABELS = {
   easy: 'Dễ',
@@ -11,9 +13,9 @@ const DIFFICULTY_LABELS = {
 };
 
 /**
- * CaroController — Coordinates CaroModel, CaroView, CaroAI, Sound, and RoomService.
- * Supports 3 modes: 'bot' (Easy/Medium/Hard), 'offline' (2P same device), and 'online' (Firebase rooms),
- * with explicit Start / Surrender lifecycle and mode locking during active matches.
+ * CaroController — Two-stage Caro experience:
+ *   1. Setup Screen / Online 2-Player Waiting Room (nicknames + Ready check)
+ *   2. Active Play Arena (centered board, Surrender, Rematch, Exit back to Setup)
  */
 export class CaroController {
   constructor({ onToast }) {
@@ -23,92 +25,135 @@ export class CaroController {
     this.onToast = onToast || (() => {});
 
     this.mode = 'bot'; // 'bot' | 'offline' | 'online'
-    this.botDifficulty = 'medium'; // 'easy' | 'medium' | 'hard'
+    this.botDifficulty = 'medium';
+    this.screen = 'setup'; // 'setup' | 'play'
     this.matchActive = false;
-    this.hasPlayedOnce = false;
     this.surrenderSummary = '';
+
+    this.playerNames = { X: 'Bạn', O: 'Bot (TB)' };
+    this.scores = { X: 0, O: 0 };
 
     this.botTimerId = null;
     this.isBotThinking = false;
 
-    this.scores = { X: 0, O: 0 };
     this.onlineState = {
       roomCode: null,
       role: null,
       status: 'idle',
       round: 1,
+      players: {},
       appliedMoveKeys: new Set(),
       pendingMove: false,
       scoredRound: 0,
     };
 
+    this._loadSavedNickname();
     this._bindEvents();
     this.setMode('bot', true);
+    this.view.showScreen('setup');
+  }
+
+  _loadSavedNickname() {
+    try {
+      const saved = localStorage.getItem(NICKNAME_STORAGE_KEY) || '';
+      if (saved) {
+        this.view.onlineNicknameInput.value = saved;
+        this.view.botPlayerNameInput.value = saved;
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  _saveNickname(name) {
+    const clean = sanitizePlayerName(name, '');
+    if (!clean) return;
+    try {
+      localStorage.setItem(NICKNAME_STORAGE_KEY, clean);
+    } catch {
+      // Ignore
+    }
   }
 
   _bindEvents() {
     this.view.onCellClick((r, c) => this._handleCellClick(r, c));
 
-    this.view.modeBotBtn?.addEventListener('click', () => {
-      if (this.matchActive) return;
+    // Setup mode tabs
+    this.view.modeBotBtn.addEventListener('click', () => {
       sound.playUiTap();
       this.setMode('bot');
     });
-
     this.view.modeOfflineBtn.addEventListener('click', () => {
-      if (this.matchActive) return;
       sound.playUiTap();
       this.setMode('offline');
     });
-
     this.view.modeOnlineBtn.addEventListener('click', () => {
-      if (this.matchActive) return;
       sound.playUiTap();
       this.setMode('online');
     });
 
+    // Bot difficulty
     this.view.difficultyBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (this.matchActive) return;
         sound.playUiTap();
-        this.setBotDifficulty(btn.dataset.difficulty);
+        this.botDifficulty = btn.dataset.difficulty;
+        this.view.updateBotDifficultyUI(this.botDifficulty);
       });
     });
 
-    this.view.startBtn.addEventListener('click', () => {
+    // Start buttons (Setup -> Play Arena)
+    this.view.startBotBtn.addEventListener('click', () => {
       sound.playUiTap();
-      this._handleStartOrRematch();
+      this._startLocalMatch('bot');
+    });
+    this.view.startOfflineBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._startLocalMatch('offline');
     });
 
-    this.view.undoBtn.addEventListener('click', () => {
-      sound.playUiTap();
-      this._handleLocalUndo();
-    });
-
-    this.view.surrenderBtn.addEventListener('click', () => {
-      sound.playUiTap();
-      this._handleSurrender();
-    });
-
+    // Online room creation / join
     this.view.createRoomBtn.addEventListener('click', () => {
       sound.playUiTap();
       this._handleCreateRoom();
     });
-
     this.view.joinRoomForm.addEventListener('submit', (event) => {
       event.preventDefault();
       sound.playUiTap();
       this._handleJoinRoom(this.view.roomCodeInput.value);
     });
-
     this.view.copyInviteBtn.addEventListener('click', () => {
       sound.playUiTap();
       this._copyInviteLink();
     });
-
+    this.view.onlineReadyBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleToggleReady();
+    });
+    this.view.onlineStartBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleOnlineStartMatch();
+    });
     this.view.leaveRoomBtn.addEventListener('click', () => {
       sound.playUiTap();
       this.leaveOnlineRoom();
+    });
+
+    // Play screen actions
+    this.view.rematchBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleRematch();
+    });
+    this.view.undoBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleLocalUndo();
+    });
+    this.view.surrenderBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleSurrender();
+    });
+    this.view.exitBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this.exitToSetup();
     });
   }
 
@@ -120,83 +165,100 @@ export class CaroController {
     this.isBotThinking = false;
   }
 
-  _syncControls() {
-    this.view.updateMatchControls({
-      mode: this.mode,
-      matchActive: this.matchActive,
-      hasPlayedOnce: this.hasPlayedOnce,
+  async setMode(nextMode, force = false) {
+    if (!force && this.mode === nextMode) return;
+    if (this.mode === 'online' && this.onlineState.roomCode && nextMode !== 'online') {
+      return; // Must click Rời phòng first
+    }
+
+    this._cancelBotTurn();
+    this.mode = nextMode;
+    this.view.setRoomFeedback('');
+    this.view.setModeTab(this.mode, {
+      firebaseReady: this.roomService.isAvailable(),
+      botDifficulty: this.botDifficulty,
       inOnlineRoom: Boolean(this.onlineState.roomCode),
-      onlineStatus: this.onlineState.status,
+    });
+
+    if (this.mode === 'online' && !this.onlineState.roomCode) {
+      this.view.updateOnlineWaitingRoom({ inRoom: false });
+    }
+  }
+
+  openSetupScreen() {
+    this._cancelBotTurn();
+    this.matchActive = false;
+    this.screen = 'setup';
+    this.view.showScreen('setup');
+    this.view.setModeTab(this.mode, {
+      firebaseReady: this.roomService.isAvailable(),
+      botDifficulty: this.botDifficulty,
+      inOnlineRoom: Boolean(this.onlineState.roomCode),
     });
   }
 
-  setBotDifficulty(level) {
-    if (this.matchActive) return;
-    if (!DIFFICULTY_LABELS[level] || level === this.botDifficulty) return;
-
+  async exitToSetup() {
     this._cancelBotTurn();
-    this.botDifficulty = level;
-    this.view.updateBotDifficultyUI(level);
+    this.matchActive = false;
+    this.surrenderSummary = '';
 
-    if (this.mode === 'bot') {
-      this.scores = { X: 0, O: 0 };
-      this.view.updateScores(0, 0);
-      this.hasPlayedOnce = false;
-      this.surrenderSummary = '';
-      this.model.reset('X');
-      this.view.clearBoard();
-      this._syncControls();
-      this._syncBotStatus();
-      this.onToast(`Đã chọn Bot độ khó ${DIFFICULTY_LABELS[level]}.`);
-    }
-  }
-
-  async setMode(nextMode, force = false) {
-    if (!force && (this.mode === nextMode || this.matchActive)) {
-      return;
-    }
-
-    this._cancelBotTurn();
-    if (this.mode === 'online' && nextMode !== 'online') {
+    if (this.mode === 'online' && this.onlineState.roomCode) {
       await this.leaveOnlineRoom(true);
     }
 
-    this.mode = nextMode;
-    this.matchActive = false;
-    this.hasPlayedOnce = false;
-    this.surrenderSummary = '';
-    this.scores = { X: 0, O: 0 };
-    this.view.updateScores(0, 0);
-    this.view.setRoomFeedback('');
-    this.view.updateModeUI({
-      mode: this.mode,
+    this.screen = 'setup';
+    this.view.showScreen('setup');
+    this.view.setModeTab(this.mode, {
       firebaseReady: this.roomService.isAvailable(),
       botDifficulty: this.botDifficulty,
+      inOnlineRoom: false,
     });
+  }
+
+  _startLocalMatch(mode) {
+    this._cancelBotTurn();
+    this.mode = mode;
+    this.scores = { X: 0, O: 0 };
+    this.surrenderSummary = '';
+    this.matchActive = true;
+
+    if (mode === 'bot') {
+      const rawName = this.view.botPlayerNameInput.value;
+      this._saveNickname(rawName);
+      const playerName = sanitizePlayerName(rawName, 'Bạn');
+      const botLabel = `Bot (${DIFFICULTY_LABELS[this.botDifficulty]})`;
+      this.playerNames = { X: playerName, O: botLabel };
+      this.view.setPlayMeta({
+        badgeText: `Đấu Bot · ${DIFFICULTY_LABELS[this.botDifficulty]}`,
+        nameX: playerName,
+        nameO: botLabel,
+      });
+    } else {
+      const nameX = sanitizePlayerName(this.view.offlineNameXInput.value, 'Người chơi 1');
+      const nameO = sanitizePlayerName(this.view.offlineNameOInput.value, 'Người chơi 2');
+      this.playerNames = { X: nameX, O: nameO };
+      this.view.setPlayMeta({
+        badgeText: 'Chung máy',
+        nameX,
+        nameO,
+      });
+    }
 
     this.model.reset('X');
     this.view.clearBoard();
-    this._syncControls();
+    this.view.updateScores(0, 0);
+    this.view.updatePlayActions({ mode: this.mode, matchActive: true });
 
-    if (this.mode === 'bot') {
-      this._syncBotStatus();
-    } else if (this.mode === 'offline') {
-      this._syncOfflineStatus();
-    } else {
-      this.view.updateRoomUI({ inRoom: false, statusText: 'Chưa vào phòng', isLive: false });
-      this.view.updateStatus({
-        text: this.roomService.isAvailable()
-          ? 'Tạo phòng mới hoặc nhập mã để đấu Online'
-          : 'Chưa có cấu hình Firebase (.env)',
-        indicator: 'x',
-        moveCount: 0,
-      });
-    }
+    this.screen = 'play';
+    this.view.showScreen('play');
+    this._syncPlayStatus();
   }
 
   async joinRoomFromUrl(roomCode) {
-    this.matchActive = false;
     await this.setMode('online', true);
+    this.screen = 'setup';
+    this.view.showScreen('setup');
+
     if (!this.roomService.isAvailable()) {
       this.view.setRoomFeedback('Cần cấu hình Firebase (.env) để vào phòng Online.');
       return;
@@ -205,98 +267,204 @@ export class CaroController {
     await this._handleJoinRoom(roomCode);
   }
 
-  async _handleStartOrRematch() {
-    this._cancelBotTurn();
+  async _handleCreateRoom() {
+    this.view.setRoomFeedback('');
+    const rawName = this.view.onlineNicknameInput.value;
+    this._saveNickname(rawName);
+    const nickname = sanitizePlayerName(rawName, 'Người chơi X');
 
-    if (this.mode === 'bot' || this.mode === 'offline') {
-      this.matchActive = true;
-      this.hasPlayedOnce = true;
-      this.surrenderSummary = '';
-      this.model.reset('X');
-      this.view.clearBoard();
-      this._syncControls();
-      if (this.mode === 'bot') {
-        this._syncBotStatus();
-      } else {
-        this._syncOfflineStatus();
-      }
-      this.onToast(
-        this.mode === 'bot'
-          ? `Bắt đầu đấu Bot (${DIFFICULTY_LABELS[this.botDifficulty]})!`
-          : 'Bắt đầu ván đấu mới!'
-      );
+    this.view.createRoomBtn.disabled = true;
+    try {
+      const { roomCode, role } = await this.roomService.createRoom('caro', nickname);
+      this._enterOnlineWaitingRoom(roomCode, role);
+      this.onToast(`Đã tạo phòng ${roomCode}! Copy link gửi cho bạn bè.`);
+    } catch (err) {
+      this.view.setRoomFeedback(err.message || 'Tạo phòng thất bại.');
+    } finally {
+      this.view.createRoomBtn.disabled = !this.roomService.isAvailable();
+    }
+  }
+
+  async _handleJoinRoom(rawCode) {
+    this.view.setRoomFeedback('');
+    const code = normalizeRoomCode(rawCode);
+    if (code.length < 4) {
+      this.view.setRoomFeedback('Vui lòng nhập mã phòng gồm 4–6 ký tự.');
       return;
     }
 
-    // Online rematch
-    if (!this.onlineState.roomCode) {
-      this.onToast('Bạn chưa ở trong phòng Online.');
+    const rawName = this.view.onlineNicknameInput.value;
+    this._saveNickname(rawName);
+    const nickname = sanitizePlayerName(rawName, 'Người chơi O');
+
+    try {
+      const { roomCode, role } = await this.roomService.joinRoom(code, 'caro', nickname);
+      this._enterOnlineWaitingRoom(roomCode, role);
+      this.onToast(`Đã vào phòng ${roomCode} (Quân ${role}).`);
+    } catch (err) {
+      this.view.setRoomFeedback(err.message || 'Không thể vào phòng.');
+    }
+  }
+
+  _enterOnlineWaitingRoom(roomCode, role) {
+    this.scores = { X: 0, O: 0 };
+    this.onlineState = {
+      roomCode,
+      role,
+      status: 'waiting',
+      round: 1,
+      players: {},
+      appliedMoveKeys: new Set(),
+      pendingMove: false,
+      scoredRound: 0,
+    };
+
+    this.model.reset('X');
+    this.view.clearBoard();
+    this.view.updateScores(0, 0);
+    this.view.setModeTab('online', {
+      firebaseReady: this.roomService.isAvailable(),
+      inOnlineRoom: true,
+    });
+    this.view.updateOnlineWaitingRoom({
+      inRoom: true,
+      roomCode,
+      role,
+      players: {},
+      statusText: 'Đang kết nối...',
+    });
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', roomCode);
+    window.history.replaceState({}, '', url.toString());
+
+    this.roomService.subscribeRoom(roomCode, {
+      onRoomMeta: (meta) => this._handleRoomMeta(meta),
+      onMoveAdded: (move, key) => this._handleRemoteMove(move, key),
+      onRoomDeleted: () => {
+        this.onToast('Chủ phòng đã đóng phòng.');
+        this.leaveOnlineRoom(true);
+      },
+    });
+  }
+
+  async _handleToggleReady() {
+    if (!this.onlineState.roomCode || !this.onlineState.role) return;
+    const currentReady = Boolean(this.onlineState.players?.[this.onlineState.role]?.ready);
+    try {
+      await this.roomService.setReady(!currentReady);
+    } catch (err) {
+      this.view.setRoomFeedback(err.message || 'Không thể cập nhật trạng thái Sẵn sàng.');
+    }
+  }
+
+  async _handleOnlineStartMatch() {
+    if (!this.onlineState.roomCode || this.onlineState.role !== 'X') return;
+    const { players } = this.onlineState;
+    if (!(players?.X?.ready && players?.O?.ready)) {
+      this.onToast('Cả 2 người chơi cần bấm Sẵn sàng trước!');
       return;
     }
     try {
-      const nextRound = this.onlineState.round + 1;
-      await this.roomService.resetRound(nextRound);
-      this.onToast(`Đã bắt đầu ván #${nextRound}.`);
+      await this.roomService.startMatch();
     } catch (err) {
-      this.view.setRoomFeedback(err.message || 'Không thể tạo ván mới.');
+      this.view.setRoomFeedback(err.message || 'Không thể bắt đầu trận.');
     }
   }
 
-  async _handleSurrender() {
-    if (!this.matchActive) return;
-    this._cancelBotTurn();
+  _handleRoomMeta(meta) {
+    this.onlineState.players = meta.players || {};
+    this.onlineState.status = meta.status;
 
-    if (this.mode === 'bot') {
+    const nameX = meta.players?.X?.name || 'Người chơi X';
+    const nameO = meta.players?.O?.name || 'Người chơi O';
+    this.playerNames = { X: nameX, O: nameO };
+
+    // Waiting room state (before host starts match)
+    if (meta.status === 'waiting') {
       this.matchActive = false;
-      this.scores.O += 1;
-      this.view.updateScores(this.scores.X, this.scores.O);
-      this.surrenderSummary = `Bot (${DIFFICULTY_LABELS[this.botDifficulty]}) thắng (Bạn đầu hàng)`;
-      this._syncControls();
-      this._syncBotStatus();
-      this.onToast('Bạn đã đầu hàng. Có thể đổi chế độ hoặc chơi ván mới.');
+      if (this.screen !== 'setup') {
+        this.screen = 'setup';
+        this.view.showScreen('setup');
+      }
+      this.view.updateOnlineWaitingRoom({
+        inRoom: true,
+        roomCode: this.onlineState.roomCode,
+        role: this.onlineState.role,
+        players: meta.players || {},
+        statusText: meta.players?.O ? 'Đủ 2 người' : 'Chờ đối thủ',
+      });
       return;
     }
 
-    if (this.mode === 'offline') {
-      const loser = this.model.currentPlayer;
-      const winner = loser === 'X' ? 'O' : 'X';
-      this.matchActive = false;
-      this.scores[winner] += 1;
-      this.view.updateScores(this.scores.X, this.scores.O);
-      this.surrenderSummary = `Quân ${winner} thắng (${loser} đầu hàng)`;
-      this._syncControls();
-      this._syncOfflineStatus();
-      this.onToast(`Quân ${loser} đã đầu hàng!`);
-      return;
+    // New round reset (rematch)
+    if (meta.round > this.onlineState.round) {
+      this.onlineState.round = meta.round;
+      this.onlineState.appliedMoveKeys.clear();
+      const startingPlayer = meta.round % 2 === 1 ? 'X' : 'O';
+      this.model.reset(startingPlayer);
+      this.view.clearBoard();
+      this.surrenderSummary = '';
     }
 
-    // Online surrender
-    if (this.onlineState.roomCode && this.onlineState.role) {
-      const opponentRole = this.onlineState.role === 'X' ? 'O' : 'X';
-      try {
-        await this.roomService.surrender(opponentRole);
-        this.onToast('Bạn đã đầu hàng ván này.');
-      } catch (err) {
-        this.view.setRoomFeedback(err.message || 'Không thể gửi lệnh đầu hàng.');
+    // Enter Play Arena when match transitions to 'playing'
+    if (meta.status === 'playing' && this.screen !== 'play') {
+      this.screen = 'play';
+      this.view.setPlayMeta({
+        badgeText: `Phòng ${this.onlineState.roomCode}`,
+        nameX,
+        nameO,
+      });
+      this.view.showScreen('play');
+    } else if (this.screen === 'play') {
+      this.view.setPlayMeta({
+        badgeText: `Phòng ${this.onlineState.roomCode}`,
+        nameX,
+        nameO,
+      });
+    }
+
+    this.matchActive = meta.status === 'playing';
+
+    if (meta.winner && meta.winner !== 'DRAW' && this.onlineState.scoredRound !== meta.round) {
+      this.onlineState.scoredRound = meta.round;
+      if (this.scores[meta.winner] !== undefined) {
+        this.scores[meta.winner] += 1;
+        this.view.updateScores(this.scores.X, this.scores.O);
       }
     }
+
+    this.view.updatePlayActions({ mode: 'online', matchActive: this.matchActive });
+    this._syncPlayStatus(meta.winner);
+  }
+
+  _handleRemoteMove(move, key) {
+    if (this.onlineState.appliedMoveKeys.has(String(key))) return;
+    this.onlineState.appliedMoveKeys.add(String(key));
+
+    const result = this.model.place(move.r, move.c, move.player);
+    if (!result) return;
+
+    this.view.renderMove(move.r, move.c, move.player);
+    if (result.winner && result.winner !== 'DRAW') {
+      this.view.highlightWinningLine(result.winningLine);
+      sound.playWin();
+    } else {
+      sound.playMove(move.player);
+    }
+
+    this._syncPlayStatus();
   }
 
   async _handleCellClick(r, c) {
+    if (this.screen !== 'play' || !this.matchActive) return;
+
     if (this.mode === 'bot') {
-      if (!this.matchActive) {
-        this.onToast('Bấm "Bắt đầu trận" để vào ván chơi!');
-        return;
-      }
       this._handleBotModeClick(r, c);
       return;
     }
 
     if (this.mode === 'offline') {
-      if (!this.matchActive) {
-        this.onToast('Bấm "Bắt đầu trận" để vào ván chơi!');
-        return;
-      }
       const result = this.model.place(r, c);
       if (!result) return;
       this.view.renderMove(r, c, result.move.player);
@@ -311,28 +479,16 @@ export class CaroController {
         } else {
           sound.playMove(result.move.player);
         }
-        this._syncControls();
+        this.view.updatePlayActions({ mode: 'offline', matchActive: false });
       } else {
         sound.playMove(result.move.player);
       }
 
-      this._syncOfflineStatus();
+      this._syncPlayStatus();
       return;
     }
 
     // Online mode
-    if (!this.onlineState.roomCode) {
-      this.onToast('Hãy tạo phòng hoặc vào phòng trước khi đánh.');
-      return;
-    }
-    if (this.onlineState.status !== 'playing') {
-      this.onToast(
-        this.onlineState.status === 'waiting'
-          ? 'Đang chờ đối thủ vào phòng...'
-          : 'Ván đấu đã kết thúc. Bấm Chơi ván mới.'
-      );
-      return;
-    }
     if (this.onlineState.pendingMove) return;
     if (this.model.currentPlayer !== this.onlineState.role) {
       this.onToast('Chưa tới lượt của bạn.');
@@ -369,17 +525,15 @@ export class CaroController {
       this.model.undo();
       this.onlineState.appliedMoveKeys.delete(String(moveIndex));
       this.view.clearCell(r, c, this.model.getLastMove());
-      this.view.setRoomFeedback(err.message || 'Không thể gửi nước đi.');
+      this.onToast(err.message || 'Không thể gửi nước đi.');
     } finally {
       this.onlineState.pendingMove = false;
-      this._syncOnlineStatus();
+      this._syncPlayStatus();
     }
   }
 
   _handleBotModeClick(r, c) {
-    if (this.isBotThinking || this.model.winner || this.model.currentPlayer !== 'X') {
-      return;
-    }
+    if (this.isBotThinking || this.model.winner || this.model.currentPlayer !== 'X') return;
 
     const result = this.model.place(r, c, 'X');
     if (!result) return;
@@ -395,18 +549,16 @@ export class CaroController {
       } else {
         sound.playMove('X');
       }
-      this._syncControls();
-      this._syncBotStatus();
+      this.view.updatePlayActions({ mode: 'bot', matchActive: false });
+      this._syncPlayStatus();
       return;
     }
 
     sound.playMove('X');
     this.isBotThinking = true;
-    this._syncBotStatus();
+    this._syncPlayStatus();
 
     const difficulty = this.botDifficulty;
-    const delayMs = difficulty === 'hard' ? 240 : 220;
-
     this.botTimerId = setTimeout(() => {
       this.botTimerId = null;
       if (this.mode !== 'bot' || !this.matchActive || this.model.winner) {
@@ -418,7 +570,7 @@ export class CaroController {
       this.isBotThinking = false;
 
       if (!aiMove) {
-        this._syncBotStatus();
+        this._syncPlayStatus();
         return;
       }
 
@@ -435,14 +587,14 @@ export class CaroController {
           } else {
             sound.playMove('O');
           }
-          this._syncControls();
+          this.view.updatePlayActions({ mode: 'bot', matchActive: false });
         } else {
           sound.playMove('O');
         }
       }
 
-      this._syncBotStatus();
-    }, delayMs);
+      this._syncPlayStatus();
+    }, 240);
   }
 
   _handleLocalUndo() {
@@ -451,22 +603,17 @@ export class CaroController {
     if (this.mode === 'bot') {
       const wasThinking = this.isBotThinking;
       this._cancelBotTurn();
-
       if (this.model.getMoveCount() === 0) {
         this.onToast('Chưa có nước đi nào để hoàn tác.');
         return;
       }
-
       const last = this.model.getLastMove();
-      const stepsToUndo = !wasThinking && last?.player === 'O' && this.model.getMoveCount() >= 2 ? 2 : 1;
-      for (let i = 0; i < stepsToUndo; i += 1) {
+      const steps = !wasThinking && last?.player === 'O' && this.model.getMoveCount() >= 2 ? 2 : 1;
+      for (let i = 0; i < steps; i += 1) {
         const undone = this.model.undo();
-        if (undone) {
-          this.view.clearCell(undone.r, undone.c, this.model.getLastMove());
-        }
+        if (undone) this.view.clearCell(undone.r, undone.c, this.model.getLastMove());
       }
-
-      this._syncBotStatus();
+      this._syncPlayStatus();
       return;
     }
 
@@ -476,132 +623,66 @@ export class CaroController {
       return;
     }
     this.view.clearCell(undone.r, undone.c, this.model.getLastMove());
-    this._syncOfflineStatus();
+    this._syncPlayStatus();
   }
 
-  async _handleCreateRoom() {
-    this.view.setRoomFeedback('');
-    this.view.createRoomBtn.disabled = true;
-    try {
-      const { roomCode, role } = await this.roomService.createRoom('caro');
-      this._enterOnlineRoom(roomCode, role);
-      this.onToast(`Đã tạo phòng ${roomCode}. Gửi link cho bạn bè để chơi!`);
-    } catch (err) {
-      this.view.setRoomFeedback(err.message || 'Tạo phòng thất bại.');
-    } finally {
-      this.view.createRoomBtn.disabled = !this.roomService.isAvailable();
-    }
-  }
+  async _handleSurrender() {
+    if (!this.matchActive) return;
+    this._cancelBotTurn();
 
-  async _handleJoinRoom(rawCode) {
-    this.view.setRoomFeedback('');
-    const code = normalizeRoomCode(rawCode);
-    if (code.length < 4) {
-      this.view.setRoomFeedback('Vui lòng nhập mã phòng gồm 4–6 ký tự.');
+    if (this.mode === 'bot') {
+      this.matchActive = false;
+      this.scores.O += 1;
+      this.view.updateScores(this.scores.X, this.scores.O);
+      this.surrenderSummary = `${this.playerNames.O} thắng (${this.playerNames.X} đầu hàng)`;
+      this.view.updatePlayActions({ mode: 'bot', matchActive: false });
+      this._syncPlayStatus();
       return;
     }
-    try {
-      const { roomCode, role } = await this.roomService.joinRoom(code, 'caro');
-      this._enterOnlineRoom(roomCode, role);
-      this.onToast(`Đã vào phòng ${roomCode} (Quân ${role}).`);
-    } catch (err) {
-      this.view.setRoomFeedback(err.message || 'Không thể vào phòng.');
-    }
-  }
 
-  _enterOnlineRoom(roomCode, role) {
-    this.onlineState = {
-      roomCode,
-      role,
-      status: 'waiting',
-      round: 1,
-      appliedMoveKeys: new Set(),
-      pendingMove: false,
-      scoredRound: 0,
-    };
-
-    this.matchActive = false;
-    this.model.reset('X');
-    this.view.clearBoard();
-    this.view.updateRoomUI({
-      inRoom: true,
-      roomCode,
-      role,
-      statusText: 'Đang kết nối...',
-      isLive: true,
-    });
-    this._syncControls();
-
-    const url = new URL(window.location.href);
-    url.searchParams.set('room', roomCode);
-    window.history.replaceState({}, '', url.toString());
-
-    this.roomService.subscribeRoom(roomCode, {
-      onRoomMeta: (meta) => this._handleRoomMeta(meta),
-      onMoveAdded: (move, key) => this._handleRemoteMove(move, key),
-      onRoomDeleted: () => {
-        this.onToast('Chủ phòng đã đóng phòng.');
-        this.leaveOnlineRoom(true);
-      },
-    });
-  }
-
-  _handleRoomMeta(meta) {
-    if (meta.round > this.onlineState.round) {
-      this.onlineState.round = meta.round;
-      this.onlineState.appliedMoveKeys.clear();
-      const startingPlayer = meta.round % 2 === 1 ? 'X' : 'O';
-      this.model.reset(startingPlayer);
-      this.view.clearBoard();
+    if (this.mode === 'offline') {
+      const loser = this.model.currentPlayer;
+      const winner = loser === 'X' ? 'O' : 'X';
+      this.matchActive = false;
+      this.scores[winner] += 1;
+      this.view.updateScores(this.scores.X, this.scores.O);
+      this.surrenderSummary = `${this.playerNames[winner]} thắng (${this.playerNames[loser]} đầu hàng)`;
+      this.view.updatePlayActions({ mode: 'offline', matchActive: false });
+      this._syncPlayStatus();
+      return;
     }
 
-    this.onlineState.status = meta.status;
-    this.matchActive = meta.status === 'playing';
-
-    if (meta.winner && meta.winner !== 'DRAW' && this.onlineState.scoredRound !== meta.round) {
-      this.onlineState.scoredRound = meta.round;
-      if (this.scores[meta.winner] !== undefined) {
-        this.scores[meta.winner] += 1;
-        this.view.updateScores(this.scores.X, this.scores.O);
+    if (this.onlineState.roomCode && this.onlineState.role) {
+      const opponentRole = this.onlineState.role === 'X' ? 'O' : 'X';
+      try {
+        await this.roomService.surrender(opponentRole);
+        this.onToast('Bạn đã đầu hàng ván này.');
+      } catch (err) {
+        this.onToast(err.message || 'Không thể gửi lệnh đầu hàng.');
       }
     }
-
-    const badgeMap = {
-      waiting: 'Chờ đối thủ',
-      playing: 'Đang đấu',
-      finished: 'Đã kết thúc',
-      abandoned: 'Đối thủ đã rời',
-    };
-
-    this.view.updateRoomUI({
-      inRoom: true,
-      roomCode: this.onlineState.roomCode,
-      role: this.onlineState.role,
-      statusText: badgeMap[meta.status] || meta.status,
-      isLive: meta.status === 'playing' || meta.status === 'waiting',
-    });
-
-    this._syncControls();
-    this._syncOnlineStatus(meta.winner);
   }
 
-  _handleRemoteMove(move, key) {
-    if (this.onlineState.appliedMoveKeys.has(String(key))) {
+  async _handleRematch() {
+    this._cancelBotTurn();
+    this.surrenderSummary = '';
+
+    if (this.mode === 'bot' || this.mode === 'offline') {
+      this.matchActive = true;
+      this.model.reset('X');
+      this.view.clearBoard();
+      this.view.updatePlayActions({ mode: this.mode, matchActive: true });
+      this._syncPlayStatus();
       return;
     }
-    this.onlineState.appliedMoveKeys.add(String(key));
-    const result = this.model.place(move.r, move.c, move.player);
-    if (!result) return;
 
-    this.view.renderMove(move.r, move.c, move.player);
-    if (result.winner && result.winner !== 'DRAW') {
-      this.view.highlightWinningLine(result.winningLine);
-      sound.playWin();
-    } else {
-      sound.playMove(move.player);
+    if (this.onlineState.roomCode) {
+      try {
+        await this.roomService.resetRound(this.onlineState.round + 1);
+      } catch (err) {
+        this.onToast(err.message || 'Không thể tạo ván mới.');
+      }
     }
-
-    this._syncOnlineStatus();
   }
 
   async leaveOnlineRoom(silent = false) {
@@ -615,6 +696,7 @@ export class CaroController {
       role: null,
       status: 'idle',
       round: 1,
+      players: {},
       appliedMoveKeys: new Set(),
       pendingMove: false,
       scoredRound: 0,
@@ -626,18 +708,18 @@ export class CaroController {
       window.history.replaceState({}, '', url.toString());
     }
 
-    if (this.mode === 'online') {
-      this.model.reset('X');
-      this.view.clearBoard();
-      this.view.updateRoomUI({ inRoom: false, statusText: 'Chưa vào phòng', isLive: false });
-      this.view.updateStatus({
-        text: 'Tạo phòng mới hoặc nhập mã để đấu Online',
-        indicator: 'x',
-        moveCount: 0,
-      });
+    if (this.screen === 'play' && this.mode === 'online') {
+      this.screen = 'setup';
+      this.view.showScreen('setup');
     }
 
-    this._syncControls();
+    this.view.setModeTab(this.mode, {
+      firebaseReady: this.roomService.isAvailable(),
+      botDifficulty: this.botDifficulty,
+      inOnlineRoom: false,
+    });
+    this.view.updateOnlineWaitingRoom({ inRoom: false });
+
     if (hadRoom && !silent) {
       this.onToast('Đã rời phòng Online.');
     }
@@ -655,173 +737,59 @@ export class CaroController {
     }
   }
 
-  _syncBotStatus() {
-    const moveCount = this.model.getMoveCount();
-    if (this.surrenderSummary) {
-      this.view.updateStatus({
-        text: this.surrenderSummary,
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-    if (this.model.winner === 'DRAW') {
-      this.view.updateStatus({
-        text: 'Hòa cờ! Bàn cờ đã kín.',
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-    if (this.model.winner === 'X') {
-      this.view.updateStatus({
-        text: 'Bạn chiến thắng!',
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-    if (this.model.winner === 'O') {
-      this.view.updateStatus({
-        text: `Bot (${DIFFICULTY_LABELS[this.botDifficulty]}) chiến thắng!`,
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-
-    if (!this.matchActive) {
-      this.view.updateStatus({
-        text: 'Chọn độ khó rồi bấm Bắt đầu trận',
-        indicator: 'x',
-        moveCount,
-        isWin: false,
-        activeTurn: null,
-      });
-      return;
-    }
-
-    if (this.isBotThinking) {
-      this.view.updateStatus({
-        text: 'Bot đang suy nghĩ...',
-        indicator: 'o',
-        moveCount,
-        isWin: false,
-        activeTurn: null,
-      });
-      return;
-    }
-
-    this.view.updateStatus({
-      text: 'Lượt của bạn (Quân X)',
-      indicator: 'x',
-      moveCount,
-      isWin: false,
-      activeTurn: 'X',
-    });
-  }
-
-  _syncOfflineStatus() {
-    const moveCount = this.model.getMoveCount();
-    if (this.surrenderSummary) {
-      this.view.updateStatus({
-        text: this.surrenderSummary,
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-    if (this.model.winner === 'DRAW') {
-      this.view.updateStatus({
-        text: 'Hòa cờ! Bàn cờ đã kín.',
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-    if (this.model.winner) {
-      this.view.updateStatus({
-        text: `Quân ${this.model.winner} chiến thắng!`,
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-    if (!this.matchActive) {
-      this.view.updateStatus({
-        text: 'Bấm Bắt đầu trận để vào ván chơi',
-        indicator: 'x',
-        moveCount,
-        isWin: false,
-        activeTurn: null,
-      });
-      return;
-    }
-
-    const turn = this.model.currentPlayer;
-    this.view.updateStatus({
-      text: `Lượt của quân ${turn}`,
-      indicator: turn.toLowerCase(),
-      moveCount,
-      isWin: false,
-      activeTurn: turn,
-    });
-  }
-
-  _syncOnlineStatus(remoteWinner = '') {
+  _syncPlayStatus(remoteWinner = '') {
     const moveCount = this.model.getMoveCount();
     const winner = this.model.winner || remoteWinner;
 
-    if (this.onlineState.status === 'waiting') {
-      this.view.updateStatus({
-        text: `Phòng ${this.onlineState.roomCode} — Đang chờ đối thủ vào...`,
-        indicator: 'x',
-        moveCount,
-      });
+    if (this.surrenderSummary) {
+      this.view.updateStatus({ text: this.surrenderSummary, indicator: 'win', moveCount, isWin: true });
       return;
     }
-    if (this.onlineState.status === 'abandoned') {
+
+    if (this.mode === 'online' && this.onlineState.status === 'abandoned') {
+      this.view.updateStatus({ text: 'Đối thủ đã rời phòng.', indicator: 'o', moveCount, isWin: false });
+      return;
+    }
+
+    if (winner === 'DRAW') {
+      this.view.updateStatus({ text: 'Hòa cờ! Bàn cờ đã kín.', indicator: 'win', moveCount, isWin: true });
+      return;
+    }
+
+    if (winner) {
+      const winnerName = this.playerNames[winner] || `Quân ${winner}`;
+      this.view.updateStatus({ text: `${winnerName} chiến thắng!`, indicator: 'win', moveCount, isWin: true });
+      return;
+    }
+
+    if (this.mode === 'bot' && this.isBotThinking) {
       this.view.updateStatus({
-        text: 'Đối thủ đã rời phòng.',
+        text: `${this.playerNames.O} đang suy nghĩ...`,
         indicator: 'o',
         moveCount,
-      });
-      return;
-    }
-    if (winner === 'DRAW') {
-      this.view.updateStatus({
-        text: 'Hòa cờ! Bấm Chơi ván mới.',
-        indicator: 'win',
-        moveCount,
-        isWin: true,
-      });
-      return;
-    }
-    if (winner) {
-      const iWon = winner === this.onlineState.role;
-      this.view.updateStatus({
-        text: iWon ? `Bạn (${winner}) chiến thắng!` : `Đối thủ (${winner}) chiến thắng!`,
-        indicator: 'win',
-        moveCount,
-        isWin: true,
+        activeTurn: null,
       });
       return;
     }
 
     const turn = this.model.currentPlayer;
-    const isMyTurn = turn === this.onlineState.role;
+    const turnName = this.playerNames[turn] || `Quân ${turn}`;
+
+    if (this.mode === 'online') {
+      const isMyTurn = turn === this.onlineState.role;
+      this.view.updateStatus({
+        text: isMyTurn ? `Đến lượt bạn (${turnName})` : `Chờ ${turnName} đánh...`,
+        indicator: turn.toLowerCase(),
+        moveCount,
+        activeTurn: isMyTurn ? turn : null,
+      });
+      return;
+    }
+
     this.view.updateStatus({
-      text: isMyTurn ? `Đến lượt bạn (Quân ${turn})` : `Đang chờ đối thủ (Quân ${turn})...`,
+      text: `Lượt của ${turnName} (${turn})`,
       indicator: turn.toLowerCase(),
       moveCount,
-      isWin: false,
       activeTurn: turn,
     });
   }

@@ -5,23 +5,79 @@ const STAR_POINTS = new Set(['3,3', '3,11', '7,7', '11,3', '11,11']);
 
 function createPieceSvg(player) {
   if (player === 'X') {
-    return '<svg class="piece-svg piece-svg--x" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-      '<path d="M5.5 5.5L18.5 18.5M18.5 5.5L5.5 18.5" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" /></svg>';
+    return (
+      '<svg class="piece-svg piece-svg--x" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<path d="M5.5 5.5L18.5 18.5M18.5 5.5L5.5 18.5" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" /></svg>'
+    );
   }
-  return '<svg class="piece-svg piece-svg--o" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-    '<circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="3.8" /></svg>';
+  return (
+    '<svg class="piece-svg piece-svg--o" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="3.8" /></svg>'
+  );
 }
 
 /**
- * CaroView — DOM rendering & visual feedback for the 15x15 Caro board.
+ * CaroView — Manages Setup Screen, Online Waiting Room, and Active 15x15 Play Arena.
  */
 export class CaroView {
   constructor() {
-    this.boardEl = document.getElementById('caro-board');
+    // Two-stage screens
+    this.setupScreenEl = document.getElementById('caro-setup-screen');
+    this.playScreenEl = document.getElementById('caro-play-screen');
+
+    // Mode switcher & setup panels
+    this.modeBotBtn = document.getElementById('mode-bot-btn');
+    this.modeOfflineBtn = document.getElementById('mode-offline-btn');
+    this.modeOnlineBtn = document.getElementById('mode-online-btn');
+
+    this.setupBotPanelEl = document.getElementById('setup-bot-panel');
+    this.setupOfflinePanelEl = document.getElementById('setup-offline-panel');
+    this.setupOnlinePanelEl = document.getElementById('setup-online-panel');
+
+    // Bot & Offline setup inputs
+    this.botPlayerNameInput = document.getElementById('bot-player-name');
+    this.difficultyBtns = Array.from(document.querySelectorAll('.difficulty-btn'));
+    this.startBotBtn = document.getElementById('start-bot-btn');
+
+    this.offlineNameXInput = document.getElementById('offline-name-x');
+    this.offlineNameOInput = document.getElementById('offline-name-o');
+    this.startOfflineBtn = document.getElementById('start-offline-btn');
+
+    // Online setup & waiting room
+    this.firebaseMissingNoticeEl = document.getElementById('firebase-missing-notice');
+    this.roomSetupControlsEl = document.getElementById('room-setup-controls');
+    this.onlineNicknameInput = document.getElementById('online-nickname-input');
+    this.createRoomBtn = document.getElementById('create-room-btn');
+    this.joinRoomForm = document.getElementById('join-room-form');
+    this.roomCodeInput = document.getElementById('room-code-input');
+    this.joinRoomBtn = document.getElementById('join-room-btn');
+
+    this.roomWaitingLobbyEl = document.getElementById('room-waiting-lobby');
+    this.activeRoomCodeEl = document.getElementById('active-room-code');
+    this.roomStateBadgeEl = document.getElementById('room-state-badge');
+    this.copyInviteBtn = document.getElementById('copy-invite-btn');
+    this.waitingSlotXEl = document.getElementById('waiting-slot-x');
+    this.waitingSlotOEl = document.getElementById('waiting-slot-o');
+    this.waitingNameXEl = document.getElementById('waiting-name-x');
+    this.waitingNameOEl = document.getElementById('waiting-name-o');
+    this.waitingReadyXEl = document.getElementById('waiting-ready-x');
+    this.waitingReadyOEl = document.getElementById('waiting-ready-o');
+    this.onlineReadyBtn = document.getElementById('online-ready-btn');
+    this.onlineStartBtn = document.getElementById('online-start-btn');
+    this.onlineWaitHostMsgEl = document.getElementById('online-wait-host-msg');
+    this.leaveRoomBtn = document.getElementById('leave-room-btn');
+    this.roomFeedbackMsgEl = document.getElementById('room-feedback-msg');
+
+    // Play screen elements
+    this.playModeBadgeEl = document.getElementById('play-mode-badge');
     this.turnBannerEl = document.getElementById('caro-turn-banner');
     this.turnIndicatorEl = document.getElementById('caro-turn-indicator');
     this.statusTextEl = document.getElementById('caro-status-text');
     this.moveCounterEl = document.getElementById('caro-move-counter');
+
+    this.boardEl = document.getElementById('caro-board');
+    this.winLineEl = document.getElementById('caro-win-line');
+    this.winLineSegments = this.winLineEl ? Array.from(this.winLineEl.querySelectorAll('line')) : [];
 
     this.scoreXEl = document.getElementById('score-x');
     this.scoreOEl = document.getElementById('score-o');
@@ -30,33 +86,10 @@ export class CaroView {
     this.roleLabelXEl = document.getElementById('role-label-x');
     this.roleLabelOEl = document.getElementById('role-label-o');
 
-    this.modeBotBtn = document.getElementById('mode-bot-btn');
-    this.modeOfflineBtn = document.getElementById('mode-offline-btn');
-    this.modeOnlineBtn = document.getElementById('mode-online-btn');
-    this.botDifficultyPanelEl = document.getElementById('bot-difficulty-panel');
-    this.difficultyBtns = Array.from(document.querySelectorAll('.difficulty-btn'));
-    this.onlinePanelEl = document.getElementById('online-panel');
-    this.firebaseMissingNoticeEl = document.getElementById('firebase-missing-notice');
-    this.roomSetupControlsEl = document.getElementById('room-setup-controls');
-    this.roomActiveInfoEl = document.getElementById('room-active-info');
-    this.roomStateBadgeEl = document.getElementById('room-state-badge');
-    this.activeRoomCodeEl = document.getElementById('active-room-code');
-    this.roomRoleInfoEl = document.getElementById('room-role-info');
-    this.roomFeedbackMsgEl = document.getElementById('room-feedback-msg');
-
-    this.createRoomBtn = document.getElementById('create-room-btn');
-    this.joinRoomForm = document.getElementById('join-room-form');
-    this.roomCodeInput = document.getElementById('room-code-input');
-    this.copyInviteBtn = document.getElementById('copy-invite-btn');
-    this.leaveRoomBtn = document.getElementById('leave-room-btn');
-
-    this.startBtn = document.getElementById('caro-start-btn');
-    this.startBtnLabel = document.getElementById('caro-start-label');
+    this.rematchBtn = document.getElementById('caro-rematch-btn');
     this.undoBtn = document.getElementById('caro-undo-btn');
     this.surrenderBtn = document.getElementById('caro-surrender-btn');
-
-    this.winLineEl = document.getElementById('caro-win-line');
-    this.winLineSegments = this.winLineEl ? Array.from(this.winLineEl.querySelectorAll('line')) : [];
+    this.exitBtn = document.getElementById('caro-exit-btn');
 
     this.cells = [];
     this.lastMoveCell = null;
@@ -94,6 +127,124 @@ export class CaroView {
       const c = Number(cell.dataset.c);
       handler(r, c);
     });
+  }
+
+  /**
+   * Toggle between 'setup' (mode picker / Online waiting room) and 'play' (locked full board arena).
+   */
+  showScreen(screen) {
+    const isPlay = screen === 'play';
+    this.setupScreenEl.hidden = isPlay;
+    this.playScreenEl.hidden = !isPlay;
+    document.body.classList.toggle('is-playing-game', isPlay);
+    window.scrollTo({ top: 0 });
+  }
+
+  setModeTab(mode, { firebaseReady, botDifficulty = 'medium', inOnlineRoom = false }) {
+    const isBot = mode === 'bot';
+    const isOffline = mode === 'offline';
+    const isOnline = mode === 'online';
+
+    this.modeBotBtn.classList.toggle('is-active', isBot);
+    this.modeBotBtn.setAttribute('aria-selected', String(isBot));
+    this.modeOfflineBtn.classList.toggle('is-active', isOffline);
+    this.modeOfflineBtn.setAttribute('aria-selected', String(isOffline));
+    this.modeOnlineBtn.classList.toggle('is-active', isOnline);
+    this.modeOnlineBtn.setAttribute('aria-selected', String(isOnline));
+
+    // Lock switching away from Online while inside a waiting room
+    this.modeBotBtn.disabled = isOnline && inOnlineRoom;
+    this.modeOfflineBtn.disabled = isOnline && inOnlineRoom;
+    this.modeOnlineBtn.disabled = false;
+
+    this.setupBotPanelEl.hidden = !isBot;
+    this.setupOfflinePanelEl.hidden = !isOffline;
+    this.setupOnlinePanelEl.hidden = !isOnline;
+
+    if (isBot) {
+      this.updateBotDifficultyUI(botDifficulty);
+    }
+
+    if (isOnline) {
+      this.firebaseMissingNoticeEl.hidden = firebaseReady;
+      this.createRoomBtn.disabled = !firebaseReady;
+      this.roomCodeInput.disabled = !firebaseReady;
+      this.joinRoomBtn.disabled = !firebaseReady;
+      this.onlineNicknameInput.disabled = !firebaseReady;
+    }
+  }
+
+  updateBotDifficultyUI(difficulty) {
+    this.difficultyBtns.forEach((btn) => {
+      const active = btn.dataset.difficulty === difficulty;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  updateOnlineWaitingRoom({ inRoom, roomCode = '', role = '', players = {}, statusText = 'Phòng chờ' }) {
+    this.roomSetupControlsEl.hidden = inRoom;
+    this.roomWaitingLobbyEl.hidden = !inRoom;
+
+    if (!inRoom) return;
+
+    this.activeRoomCodeEl.textContent = roomCode;
+    this.roomStateBadgeEl.textContent = statusText;
+    this.roomStateBadgeEl.classList.toggle('room-badge--live', Boolean(players.X && players.O));
+
+    const playerX = players.X || null;
+    const playerO = players.O || null;
+    const xReady = Boolean(playerX?.ready);
+    const oReady = Boolean(playerO?.ready);
+
+    // Slot X
+    this.waitingNameXEl.textContent = playerX?.name || 'Người chơi X';
+    this.waitingReadyXEl.textContent = xReady ? 'Đã sẵn sàng' : 'Chưa sẵn sàng';
+    this.waitingReadyXEl.classList.toggle('ready-pill--yes', xReady);
+    this.waitingSlotXEl.classList.toggle('is-ready', xReady);
+
+    // Slot O
+    if (playerO) {
+      this.waitingNameOEl.textContent = playerO.name || 'Người chơi O';
+      this.waitingReadyOEl.textContent = oReady ? 'Đã sẵn sàng' : 'Chưa sẵn sàng';
+      this.waitingReadyOEl.classList.toggle('ready-pill--yes', oReady);
+      this.waitingSlotOEl.classList.toggle('is-ready', oReady);
+    } else {
+      this.waitingNameOEl.textContent = 'Đang chờ đối thủ...';
+      this.waitingReadyOEl.textContent = 'Đang chờ';
+      this.waitingReadyOEl.classList.remove('ready-pill--yes');
+      this.waitingSlotOEl.classList.remove('is-ready');
+    }
+
+    // My ready button
+    const myReady = role === 'X' ? xReady : oReady;
+    this.onlineReadyBtn.textContent = myReady ? 'Hủy sẵn sàng' : 'Sẵn sàng';
+    this.onlineReadyBtn.classList.toggle('btn--ghost', myReady);
+    this.onlineReadyBtn.classList.toggle('btn--gold', !myReady);
+
+    // Start button (Host X only, enabled ONLY when both X & O are present and Ready)
+    const bothReady = Boolean(playerX && playerO && xReady && oReady);
+    if (role === 'X') {
+      this.onlineStartBtn.hidden = false;
+      this.onlineStartBtn.disabled = !bothReady;
+      this.onlineWaitHostMsgEl.hidden = true;
+    } else {
+      this.onlineStartBtn.hidden = true;
+      this.onlineWaitHostMsgEl.hidden = !bothReady;
+    }
+  }
+
+  setPlayMeta({ badgeText, nameX, nameO }) {
+    this.playModeBadgeEl.textContent = badgeText;
+    this.roleLabelXEl.textContent = nameX;
+    this.roleLabelOEl.textContent = nameO;
+  }
+
+  updatePlayActions({ mode, matchActive }) {
+    this.rematchBtn.hidden = matchActive;
+    this.surrenderBtn.hidden = !matchActive;
+    this.undoBtn.hidden = !matchActive || mode === 'online';
+    this.exitBtn.hidden = false;
   }
 
   clearBoard() {
@@ -160,7 +311,6 @@ export class CaroView {
       line.setAttribute('x2', String(c2 + 0.5));
       line.setAttribute('y2', String(r2 + 0.5));
     });
-    // Restart the draw animation on every win
     this.winLineEl.classList.remove('is-visible');
     void this.winLineEl.getBoundingClientRect();
     this.winLineEl.classList.add('is-visible');
@@ -183,7 +333,6 @@ export class CaroView {
     this.turnBannerEl.classList.toggle('turn-banner--win', Boolean(isWin));
     this.turnIndicatorEl.className = `turn-indicator turn-indicator--${indicator}`;
 
-    // Drives the ghost-piece hover preview; empty when no one can move
     this.boardEl.dataset.turn = !isWin && activeTurn ? activeTurn : '';
 
     this.scoreBoxXEl.classList.toggle('is-turn', !isWin && activeTurn === 'X');
@@ -193,95 +342,6 @@ export class CaroView {
   updateScores(scoreX, scoreO) {
     this.scoreXEl.textContent = String(scoreX);
     this.scoreOEl.textContent = String(scoreO);
-  }
-
-  updateModeUI({ mode, firebaseReady, botDifficulty = 'medium' }) {
-    const isBot = mode === 'bot';
-    const isOffline = mode === 'offline';
-    const isOnline = mode === 'online';
-
-    this.modeBotBtn?.classList.toggle('is-active', isBot);
-    this.modeBotBtn?.setAttribute('aria-selected', String(isBot));
-    this.modeOfflineBtn.classList.toggle('is-active', isOffline);
-    this.modeOfflineBtn.setAttribute('aria-selected', String(isOffline));
-    this.modeOnlineBtn.classList.toggle('is-active', isOnline);
-    this.modeOnlineBtn.setAttribute('aria-selected', String(isOnline));
-
-    if (this.botDifficultyPanelEl) {
-      this.botDifficultyPanelEl.hidden = !isBot;
-    }
-    this.onlinePanelEl.hidden = !isOnline;
-    this.undoBtn.hidden = isOnline;
-
-    if (isBot) {
-      this.updateBotDifficultyUI(botDifficulty);
-      const labelMap = { easy: 'Bot (Dễ)', medium: 'Bot (TB)', hard: 'Bot (Khó)' };
-      this.roleLabelXEl.textContent = 'Bạn';
-      this.roleLabelOEl.textContent = labelMap[botDifficulty] || 'Bot';
-    } else if (isOnline) {
-      this.firebaseMissingNoticeEl.hidden = firebaseReady;
-      this.createRoomBtn.disabled = !firebaseReady;
-      this.roomCodeInput.disabled = !firebaseReady;
-      this.joinRoomForm.querySelector('button[type="submit"]').disabled = !firebaseReady;
-    } else {
-      this.roleLabelXEl.textContent = 'Người chơi 1';
-      this.roleLabelOEl.textContent = 'Người chơi 2';
-    }
-  }
-
-  updateBotDifficultyUI(difficulty) {
-    this.difficultyBtns.forEach((btn) => {
-      const active = btn.dataset.difficulty === difficulty;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-    const labelMap = { easy: 'Bot (Dễ)', medium: 'Bot (TB)', hard: 'Bot (Khó)' };
-    this.roleLabelOEl.textContent = labelMap[difficulty] || 'Bot';
-  }
-
-  updateRoomUI({ inRoom, roomCode = '', role = '', statusText = 'Chưa vào phòng', isLive = false }) {
-    this.roomSetupControlsEl.hidden = inRoom;
-    this.roomActiveInfoEl.hidden = !inRoom;
-    this.roomStateBadgeEl.textContent = statusText;
-    this.roomStateBadgeEl.classList.toggle('room-badge--live', isLive);
-
-    if (inRoom) {
-      this.activeRoomCodeEl.textContent = roomCode;
-      this.roomRoleInfoEl.textContent = `Bạn đang cầm quân ${role}`;
-      this.roleLabelXEl.textContent = role === 'X' ? 'Bạn' : 'Đối thủ';
-      this.roleLabelOEl.textContent = role === 'O' ? 'Bạn' : 'Đối thủ';
-    }
-  }
-
-  updateMatchControls({ mode, matchActive, hasPlayedOnce, inOnlineRoom, onlineStatus }) {
-    const isBot = mode === 'bot';
-    const isOffline = mode === 'offline';
-    const isOnline = mode === 'online';
-
-    // Lock the other 2 mode tabs while a match is actively in progress
-    this.modeBotBtn.disabled = matchActive && !isBot;
-    this.modeOfflineBtn.disabled = matchActive && !isOffline;
-    this.modeOnlineBtn.disabled = matchActive && !isOnline;
-
-    // Lock Bot difficulty buttons during an active Bot match
-    this.difficultyBtns.forEach((btn) => {
-      btn.disabled = isBot && matchActive;
-    });
-
-    if (isBot || isOffline) {
-      this.startBtn.hidden = matchActive;
-      this.startBtnLabel.textContent = hasPlayedOnce ? 'Chơi ván mới' : 'Bắt đầu trận';
-      this.undoBtn.hidden = !matchActive;
-      this.surrenderBtn.hidden = !matchActive;
-      return;
-    }
-
-    // Online mode
-    const showRematch = inOnlineRoom && (onlineStatus === 'finished' || onlineStatus === 'abandoned');
-    this.startBtn.hidden = !showRematch;
-    this.startBtnLabel.textContent = 'Chơi ván mới';
-    this.undoBtn.hidden = true;
-    this.surrenderBtn.hidden = !(inOnlineRoom && onlineStatus === 'playing');
   }
 
   setRoomFeedback(message = '') {

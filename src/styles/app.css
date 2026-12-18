@@ -741,6 +741,206 @@
   }
 }
 
+/* ---------- Caro Setup Screen & Online Waiting Room ---------- */
+.caro-setup-screen {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-2);
+}
+
+.setup-card {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-xl);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-lg);
+}
+
+.setup-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.setup-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-label {
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.field-label--x {
+  color: var(--ink-x);
+}
+
+.field-label--o {
+  color: var(--ink-o);
+}
+
+.two-col-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+@media (min-width: 480px) {
+  .setup-card {
+    padding: var(--space-6);
+  }
+
+  .two-col-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Online 2-Player Waiting Lobby */
+.waiting-lobby {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.room-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.waiting-players-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.player-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 16px 10px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  box-shadow: var(--shadow-xs);
+  transition: background-color var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out);
+}
+
+.player-slot--x {
+  background: var(--tint-x-bg);
+}
+
+.player-slot--o {
+  background: var(--tint-o-bg);
+}
+
+.player-slot.is-ready {
+  border-color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-1px, -1px);
+}
+
+.slot-piece {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+}
+
+.player-slot--x .slot-piece {
+  color: var(--ink-x);
+}
+
+.player-slot--o .slot-piece {
+  color: var(--ink-o);
+}
+
+.slot-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-subtle);
+}
+
+.slot-name {
+  font-family: var(--font-display);
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.ready-pill {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink-sm);
+  background: var(--surface-white);
+  color: var(--fg-muted);
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.ready-pill--yes {
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.waiting-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wait-host-msg {
+  text-align: center;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: var(--yellow-soft);
+  border: var(--border-ink-sm);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.play-meta-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-sm);
+}
+
+.play-meta-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 /* ---------- Game View (Centered Locked Arena on Desktop) ---------- */
 .game-view {
   display: flex;

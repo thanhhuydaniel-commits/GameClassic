@@ -44,9 +44,9 @@ function showLobby() {
 }
 
 function showCaro() {
-  document.body.classList.add('is-playing-game');
   lobbyView.hidden = true;
   caroView.hidden = false;
+  caroController.openSetupScreen();
   window.scrollTo({ top: 0 });
 }
 
