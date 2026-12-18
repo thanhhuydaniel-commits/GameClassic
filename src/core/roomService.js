@@ -259,7 +259,6 @@ export class RoomService {
       winner: '',
       status: 'playing',
       round: nextRound,
-      rematch: { X: false, O: false },
     });
   }
 
