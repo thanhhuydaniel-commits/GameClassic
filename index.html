@@ -250,12 +250,12 @@
               </button>
             </article>
 
-            <!-- Chess Card (Coming Soon) -->
-            <article class="game-card game-card--soon" aria-labelledby="chess-card-title" aria-disabled="true">
+            <!-- Chess Card (ACTIVE GAME) -->
+            <article class="game-card game-card--active" aria-labelledby="chess-card-title">
               <div class="game-card-media game-card-media--chess">
                 <div class="card-sticker-row">
                   <span class="sticker sticker--sky">Kinh điển</span>
-                  <span class="sticker sticker--yellow">Sắp ra mắt</span>
+                  <span class="sticker sticker--mint">Đang mở</span>
                 </div>
                 <svg viewBox="0 0 132 132" fill="none" aria-hidden="true">
                   <g stroke="#16213e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
@@ -264,25 +264,27 @@
                     <path d="M54 78h24l5 18H49l5-18z" fill="#eff9ff" />
                     <path d="M42 96h48v12H42z" fill="#ffd23f" />
                   </g>
-                  <circle cx="104" cy="102" r="16" fill="#ffffff" stroke="#16213e" stroke-width="2.6" />
-                  <rect x="97" y="100" width="14" height="10" rx="2.5" fill="#ffd23f" stroke="#16213e" stroke-width="2.2" />
-                  <path d="M100 100v-3.2a4 4 0 018 0V100" stroke="#16213e" stroke-width="2.2" />
+                  <path d="M104 22l3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7z" fill="#ffd23f" stroke="#16213e" stroke-width="2" stroke-linejoin="round" />
                 </svg>
               </div>
 
               <div class="game-card-body">
                 <h3 id="chess-card-title" class="game-card-title">Cờ Vua</h3>
                 <p class="game-card-desc">
-                  Đấu trí hấp dẫn cùng bạn bè ngay trên trình duyệt. Trò chơi sẽ sớm mở trong thời gian tới.
+                  Đấu trí chuẩn FIDE với đầy đủ nhập thành, bắt tốt qua đường, phong cấp — đấu Bot, chung máy hoặc tạo phòng Online.
                 </p>
-                <div class="chip-row" aria-label="Thông tin">
-                  <span class="tag-chip">2 người</span>
-                  <span class="tag-chip">Sắp mở</span>
+                <div class="chip-row" aria-label="Chế độ chơi">
+                  <span class="tag-chip">Đấu Bot</span>
+                  <span class="tag-chip">Chung máy</span>
+                  <span class="tag-chip">Online</span>
                 </div>
               </div>
 
-              <button type="button" class="card-cta-bar" disabled>
-                <span>Sắp ra mắt</span>
+              <button type="button" id="play-chess-btn" class="card-cta-bar">
+                <span>Vào chơi Cờ Vua</span>
+                <svg class="icon-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
               </button>
             </article>
           </div>
@@ -805,6 +807,329 @@
                 </button>
               </div>
             </div>
+          </div>
+        </section>
+
+        <!-- ================= CHESS GAME ================= -->
+        <section id="chess-view" class="game-view" hidden aria-labelledby="chess-title">
+          <!-- STEP 1: SETUP & ONLINE WAITING ROOM -->
+          <div id="chess-setup-screen" class="caro-setup-screen">
+            <div class="setup-card">
+              <div class="setup-header">
+                <button type="button" id="chess-back-to-lobby-btn" class="btn btn--ghost btn--sm">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M19 12H5M11 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  <span>Sảnh</span>
+                </button>
+                <h1 id="chess-title" class="game-heading">Cờ Vua</h1>
+              </div>
+
+              <div class="mode-switch mode-switch--3" role="tablist" aria-label="Chế độ chơi Cờ Vua">
+                <button type="button" id="chess-mode-bot-btn" class="mode-tab is-active" role="tab" aria-selected="true">
+                  Đấu Bot
+                </button>
+                <button type="button" id="chess-mode-offline-btn" class="mode-tab" role="tab" aria-selected="false">
+                  Chung máy
+                </button>
+                <button type="button" id="chess-mode-online-btn" class="mode-tab" role="tab" aria-selected="false">
+                  Online
+                </button>
+              </div>
+
+              <!-- PANEL A: ĐẤU BOT -->
+              <div id="chess-setup-bot-panel" class="setup-panel">
+                <div class="field-group">
+                  <label for="chess-bot-player-name" class="field-label">Biệt danh của bạn (tùy chọn)</label>
+                  <input
+                    id="chess-bot-player-name"
+                    type="text"
+                    class="text-input"
+                    placeholder="Mặc định: Bạn"
+                    maxlength="18"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div id="chess-bot-difficulty-panel" class="field-group" role="group" aria-label="Độ khó Bot Cờ Vua">
+                  <span class="field-label">Chọn độ khó Bot</span>
+                  <div class="difficulty-pills">
+                    <button type="button" class="chess-difficulty-btn" data-difficulty="easy" aria-pressed="false">
+                      Dễ
+                    </button>
+                    <button type="button" class="chess-difficulty-btn is-active" data-difficulty="medium" aria-pressed="true">
+                      Trung bình
+                    </button>
+                    <button type="button" class="chess-difficulty-btn" data-difficulty="hard" aria-pressed="false">
+                      Khó
+                    </button>
+                  </div>
+                </div>
+
+                <button type="button" id="chess-start-bot-btn" class="btn btn--primary btn--lg btn--full">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M8 5v14l11-7L8 5z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                  </svg>
+                  <span>Bắt đầu chơi</span>
+                </button>
+              </div>
+
+              <!-- PANEL B: CHUNG MÁY -->
+              <div id="chess-setup-offline-panel" class="setup-panel" hidden>
+                <div class="two-col-fields">
+                  <div class="field-group">
+                    <label for="chess-offline-name-w" class="field-label field-label--chess-w">Tên Quân Trắng</label>
+                    <input
+                      id="chess-offline-name-w"
+                      type="text"
+                      class="text-input"
+                      placeholder="Người chơi 1"
+                      maxlength="18"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label for="chess-offline-name-b" class="field-label field-label--chess-b">Tên Quân Đen</label>
+                    <input
+                      id="chess-offline-name-b"
+                      type="text"
+                      class="text-input"
+                      placeholder="Người chơi 2"
+                      maxlength="18"
+                      autocomplete="off"
+                    />
+                  </div>
+                </div>
+
+                <button type="button" id="chess-start-offline-btn" class="btn btn--primary btn--lg btn--full">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M8 5v14l11-7L8 5z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                  </svg>
+                  <span>Bắt đầu chơi</span>
+                </button>
+              </div>
+
+              <!-- PANEL C: ONLINE (Create/Join + Waiting Room) -->
+              <div id="chess-setup-online-panel" class="setup-panel" hidden>
+                <div class="notice-box notice-box--warn" id="chess-firebase-missing-notice" hidden>
+                  <strong>Chưa cấu hình Firebase (.env)</strong>
+                  <p>
+                    Tạo file <code>.env</code> từ <code>.env.example</code> và điền thông số Realtime Database để bật chế độ Online.
+                  </p>
+                </div>
+
+                <div id="chess-room-setup-controls" class="room-controls">
+                  <div class="field-group">
+                    <label for="chess-online-nickname-input" class="field-label">Biệt danh tạm thời của bạn</label>
+                    <input
+                      id="chess-online-nickname-input"
+                      type="text"
+                      class="text-input"
+                      placeholder="VD: Đại kiện tướng, Minh Cờ Vua..."
+                      maxlength="18"
+                      autocomplete="off"
+                    />
+                  </div>
+
+                  <button type="button" id="chess-create-room-btn" class="btn btn--primary btn--lg btn--full">
+                    Tạo phòng mới (Quân Trắng)
+                  </button>
+
+                  <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
+
+                  <form id="chess-join-room-form" class="join-form" novalidate>
+                    <label for="chess-room-code-input" class="sr-only">Mã phòng 5 ký tự</label>
+                    <input
+                      id="chess-room-code-input"
+                      type="text"
+                      class="text-input code-input"
+                      placeholder="Nhập mã phòng (VD: CH5K9)"
+                      maxlength="6"
+                      autocomplete="off"
+                      autocapitalize="characters"
+                      spellcheck="false"
+                    />
+                    <button type="submit" id="chess-join-room-btn" class="btn btn--orange">Vào phòng</button>
+                  </form>
+                </div>
+
+                <!-- Online 2-Player Waiting Room -->
+                <div id="chess-room-waiting-lobby" class="waiting-lobby" hidden>
+                  <div class="room-code-display">
+                    <div>
+                      <span class="room-code-label">Mã phòng</span>
+                      <strong id="chess-active-room-code" class="room-code-value">-----</strong>
+                    </div>
+                    <div class="room-code-actions">
+                      <span class="room-badge" id="chess-room-state-badge">Phòng chờ</span>
+                      <button type="button" id="chess-copy-invite-btn" class="btn btn--ghost btn--sm">Copy link mời</button>
+                    </div>
+                  </div>
+
+                  <div class="waiting-players-grid">
+                    <div id="chess-waiting-slot-w" class="player-slot player-slot--chess-w">
+                      <span class="slot-piece" aria-hidden="true">
+                        <svg width="28" height="28" viewBox="0 0 45 45" fill="none">
+                          <g stroke="#16213e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22.5 11.63V6M20 8h5" />
+                            <path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#ffffff" />
+                            <path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#ffffff" />
+                          </g>
+                        </svg>
+                      </span>
+                      <span class="slot-tag">Chủ phòng · Quân Trắng</span>
+                      <strong id="chess-waiting-name-w" class="slot-name">Quân Trắng</strong>
+                      <span id="chess-waiting-ready-w" class="ready-pill">Chưa sẵn sàng</span>
+                    </div>
+
+                    <div id="chess-waiting-slot-b" class="player-slot player-slot--chess-b">
+                      <span class="slot-piece" aria-hidden="true">
+                        <svg width="28" height="28" viewBox="0 0 45 45" fill="none">
+                          <g stroke="#16213e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22.5 11.63V6M20 8h5" />
+                            <path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#1e293b" />
+                            <path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#1e293b" />
+                          </g>
+                        </svg>
+                      </span>
+                      <span class="slot-tag">Khách · Quân Đen</span>
+                      <strong id="chess-waiting-name-b" class="slot-name">Đang chờ đối thủ...</strong>
+                      <span id="chess-waiting-ready-b" class="ready-pill">Đang chờ</span>
+                    </div>
+                  </div>
+
+                  <div class="waiting-actions">
+                    <button type="button" id="chess-online-ready-btn" class="btn btn--gold btn--full">
+                      Sẵn sàng
+                    </button>
+                    <button type="button" id="chess-online-start-btn" class="btn btn--primary btn--full" disabled>
+                      Bắt đầu trận
+                    </button>
+                    <p id="chess-online-wait-host-msg" class="wait-host-msg" hidden>
+                      Cả 2 đã sẵn sàng — đang chờ chủ phòng bấm Bắt đầu...
+                    </p>
+                    <button type="button" id="chess-leave-room-btn" class="btn btn--danger-ghost btn--full btn--sm">
+                      Rời phòng
+                    </button>
+                  </div>
+                </div>
+
+                <p id="chess-room-feedback-msg" class="feedback-msg" role="alert" aria-live="polite" hidden></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP 2: ACTIVE CHESS PLAY ARENA -->
+          <div id="chess-play-screen" class="caro-arena chess-arena" hidden>
+            <!-- Left Dock on Desktop / Top Bar on Mobile -->
+            <div class="caro-left-dock">
+              <div class="play-meta-card">
+                <div class="play-meta-top">
+                  <h2 class="game-heading">Cờ Vua</h2>
+                  <span id="chess-play-mode-badge" class="room-badge room-badge--live">Đấu Bot</span>
+                </div>
+              </div>
+
+              <div class="turn-banner" id="chess-turn-banner" role="status" aria-live="polite">
+                <span class="turn-indicator turn-indicator--chess-w" id="chess-turn-indicator" aria-hidden="true"></span>
+                <span id="chess-status-text" class="turn-text">Lượt của Quân Trắng</span>
+                <span class="move-counter" id="chess-move-counter">Nước: 0</span>
+              </div>
+
+              <div class="panel-card chess-captured-card" aria-label="Quân đã bắt">
+                <h2 class="panel-title">Quân đã bắt</h2>
+                <div class="chess-captured-row">
+                  <span class="chess-captured-label">Trắng ăn:</span>
+                  <div id="chess-captured-w" class="chess-captured-tray"></div>
+                </div>
+                <div class="chess-captured-row">
+                  <span class="chess-captured-label">Đen ăn:</span>
+                  <div id="chess-captured-b" class="chess-captured-tray"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Center 8x8 Board Stage -->
+            <div class="board-stage chess-board-stage">
+              <div class="board-frame chess-board-frame">
+                <div class="board-surface chess-board-surface">
+                  <div id="chess-board" class="chess-board" role="grid" aria-label="Bàn cờ Vua"></div>
+
+                  <!-- Promotion Picker Overlay -->
+                  <div id="chess-promotion-modal" class="chess-promotion-modal" role="dialog" aria-modal="true" aria-labelledby="chess-promo-title" hidden>
+                    <div class="chess-promo-card">
+                      <h3 id="chess-promo-title" class="chess-promo-title">Chọn quân phong cấp</h3>
+                      <div id="chess-promo-options" class="chess-promo-grid"></div>
+                      <button type="button" id="chess-promo-cancel-btn" class="btn btn--ghost btn--sm btn--full">Hủy</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Control Panel -->
+            <aside class="control-panel" aria-label="Bảng điều khiển Cờ Vua">
+              <div class="panel-card">
+                <h2 class="panel-title">Tỉ số phiên này</h2>
+                <div class="scoreboard">
+                  <div class="score-box score-box--chess-w" id="chess-score-box-w">
+                    <span class="score-piece" aria-hidden="true">
+                      <svg width="26" height="26" viewBox="0 0 45 45" fill="none">
+                        <g stroke="#16213e" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M22.5 11.63V6M20 8h5" />
+                          <path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#ffffff" />
+                        </g>
+                      </svg>
+                    </span>
+                    <span class="score-role" id="chess-role-label-w">Bạn</span>
+                    <span class="score-num" id="chess-score-w" aria-label="Điểm Quân Trắng">0</span>
+                  </div>
+                  <div class="score-divider" aria-hidden="true">VS</div>
+                  <div class="score-box score-box--chess-b" id="chess-score-box-b">
+                    <span class="score-piece" aria-hidden="true">
+                      <svg width="26" height="26" viewBox="0 0 45 45" fill="none">
+                        <g stroke="#16213e" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M22.5 11.63V6M20 8h5" />
+                          <path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#1e293b" />
+                        </g>
+                      </svg>
+                    </span>
+                    <span class="score-role" id="chess-role-label-b">Bot</span>
+                    <span class="score-num" id="chess-score-b" aria-label="Điểm Quân Đen">0</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel-card">
+                <h2 class="panel-title">Thao tác</h2>
+                <div class="action-stack">
+                  <button type="button" id="chess-rematch-btn" class="btn btn--primary btn--full" hidden>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    Chơi ván mới
+                  </button>
+                  <button type="button" id="chess-undo-btn" class="btn btn--ghost btn--full" hidden>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    Đi lại 1 nước
+                  </button>
+                  <button type="button" id="chess-surrender-btn" class="btn btn--danger-ghost btn--full" hidden>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M5 4v17M5 5h11l-2.5 4L16 13H5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    Đầu hàng
+                  </button>
+                  <button type="button" id="chess-exit-btn" class="btn btn--ghost btn--full">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    Thoát trận
+                  </button>
+                </div>
+              </div>
+            </aside>
           </div>
         </section>
       </main>
