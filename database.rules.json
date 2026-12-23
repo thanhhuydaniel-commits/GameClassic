@@ -301,6 +301,119 @@
         },
         "$other": { ".validate": false }
       }
+    },
+    "bomberRooms": {
+      ".read": false,
+      ".write": false,
+      "$roomId": {
+        ".read": "auth != null && $roomId.matches(/^[A-Z0-9]{4,6}$/)",
+        ".write": "auth != null && $roomId.matches(/^[A-Z0-9]{4,6}$/) && ((!data.exists() && newData.exists() && newData.child('hostUid').val() === auth.uid && newData.child('status').val() === 'waiting' && newData.child('players').child(auth.uid).exists()) || (data.exists() && !newData.exists() && data.child('hostUid').val() === auth.uid))",
+        ".validate": "newData.hasChildren(['hostUid', 'status', 'config', 'currentSet', 'matchSeq', 'createdAt', 'players', 'usedColors'])",
+        "hostUid": {
+          ".validate": "newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val())"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())"
+        },
+        "status": {
+          ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
+          ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'playing' || newData.val() === 'intermission' || newData.val() === 'finished')"
+        },
+        "currentSet": {
+          ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10 && newData.val() % 1 === 0"
+        },
+        "matchSeq": {
+          ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 9999 && newData.val() % 1 === 0"
+        },
+        "config": {
+          ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid && data.parent().child('status').val() === 'waiting'",
+          ".validate": "newData.hasChildren(['duration', 'totalSets'])",
+          "duration": {
+            ".validate": "newData.isNumber() && (newData.val() === 60 || newData.val() === 90 || newData.val() === 120)"
+          },
+          "totalSets": {
+            ".validate": "newData.isNumber() && (newData.val() === 1 || newData.val() === 3 || newData.val() === 5)"
+          },
+          "$other": { ".validate": false }
+        },
+        "usedColors": {
+          "$colorId": {
+            ".write": "auth != null && $colorId.matches(/^(red|blue|orange|green|purple|pink|teal|yellow)$/) && ((!data.exists() && newData.val() === auth.uid) || (data.exists() && !newData.exists() && (data.val() === auth.uid || data.parent().parent().child('hostUid').val() === auth.uid)))",
+            ".validate": "newData.isString() && newData.val().length <= 128"
+          }
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && ($uid === auth.uid || (!newData.exists() && data.parent().parent().child('hostUid').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['name', 'color', 'ready', 'wins', 'kills', 'score', 'rematch', 'joinedAt'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "color": {
+              ".validate": "newData.isString() && newData.val().matches(/^(red|blue|orange|green|purple|pink|teal|yellow)$/)"
+            },
+            "ready": {
+              ".validate": "newData.isBoolean()"
+            },
+            "wins": {
+              ".write": "auth != null && ($uid === auth.uid || data.parent().parent().parent().child('hostUid').val() === auth.uid)",
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0"
+            },
+            "kills": {
+              ".write": "auth != null && ($uid === auth.uid || data.parent().parent().parent().child('hostUid').val() === auth.uid)",
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999 && newData.val() % 1 === 0"
+            },
+            "score": {
+              ".write": "auth != null && ($uid === auth.uid || data.parent().parent().parent().child('hostUid').val() === auth.uid)",
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999 && newData.val() % 1 === 0"
+            },
+            "rematch": {
+              ".write": "auth != null && ($uid === auth.uid || (newData.val() === false && data.parent().parent().parent().child('hostUid').val() === auth.uid))",
+              ".validate": "newData.isBoolean()"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "inputs": {
+          ".write": "auth != null && !newData.exists() && data.parent().child('hostUid').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && ($uid === auth.uid || (!newData.exists() && data.parent().parent().child('hostUid').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['dx', 'dy', 'bombSeq', 'ts'])",
+            "dx": { ".validate": "newData.isNumber() && (newData.val() === -1 || newData.val() === 0 || newData.val() === 1)" },
+            "dy": { ".validate": "newData.isNumber() && (newData.val() === -1 || newData.val() === 0 || newData.val() === 1)" },
+            "bombSeq": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999999 && newData.val() % 1 === 0" },
+            "ts": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "state": {
+          ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['status', 'currentSet', 'totalSets', 'duration', 'timeRemainingMs', 'intermissionRemainingMs', 'suddenDeathActive', 'suddenDeathIndex', 'roundWinnerId', 'roundEndReason', 'grid', 'playersJson', 'bombsJson', 'explosionsJson', 'powerupsJson', 'tickSeq'])",
+          "status": { ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'playing' || newData.val() === 'intermission' || newData.val() === 'finished')" },
+          "currentSet": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10" },
+          "totalSets": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10" },
+          "duration": { ".validate": "newData.isNumber() && newData.val() >= 10 && newData.val() <= 300" },
+          "timeRemainingMs": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 300000" },
+          "intermissionRemainingMs": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" },
+          "suddenDeathActive": { ".validate": "newData.isBoolean()" },
+          "suddenDeathIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200" },
+          "roundWinnerId": { ".validate": "newData.isString() && newData.val().length <= 128" },
+          "roundEndReason": { ".validate": "newData.isString() && newData.val().length <= 32" },
+          "grid": { ".validate": "newData.isString() && newData.val().length === 143" },
+          "playersJson": { ".validate": "newData.isString() && newData.val().length <= 4096" },
+          "bombsJson": { ".validate": "newData.isString() && newData.val().length <= 4096" },
+          "explosionsJson": { ".validate": "newData.isString() && newData.val().length <= 8192" },
+          "powerupsJson": { ".validate": "newData.isString() && newData.val().length <= 4096" },
+          "tickSeq": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
     }
   }
 }
