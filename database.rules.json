@@ -136,9 +136,6 @@
           "totalSets": {
             ".validate": "newData.isNumber() && (newData.val() === 1 || newData.val() === 3 || newData.val() === 5)"
           },
-          "mapMode": {
-            ".validate": "newData.isString() && newData.val().matches(/^(random|meadow|desert|glacier|volcano|jungle)$/)"
-          },
           "$other": { ".validate": false }
         },
         "usedColors": {
