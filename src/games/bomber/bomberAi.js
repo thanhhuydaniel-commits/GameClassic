@@ -2,6 +2,7 @@ import {
   GRID_COLS,
   GRID_ROWS,
   TILE_TYPES,
+  POWERUP_META,
   BOT_PROFILES,
 } from './bomberConstants.js';
 
@@ -26,14 +27,11 @@ function isWalkable(model, x, y, extraBombKey = null) {
   if (x <= 0 || x >= GRID_COLS - 1 || y <= 0 || y >= GRID_ROWS - 1) return false;
   if (model.getTile(x, y) !== TILE_TYPES.EMPTY) return false;
   if (extraBombKey && tileKey(x, y) === extraBombKey) return false;
-  if (model.bombs.some((b) => b.x === x && b.y === y)) return false;
+  if (model.bombs.some((b) => Math.round(b.x) === x && Math.round(b.y) === y)) return false;
   return true;
 }
 
-/**
- * Predict tiles threatened if a bomb of `range` is placed at `(bx, by)`.
- */
-function getHypotheticalBlastSet(model, bx, by, range) {
+function getHypotheticalBlastSet(model, bx, by, range, pierce = false) {
   const blast = new Set([tileKey(bx, by)]);
   for (let d = 0; d < CARDINALS.length; d += 1) {
     const { dx, dy } = CARDINALS[d];
@@ -43,15 +41,12 @@ function getHypotheticalBlastSet(model, bx, by, range) {
       const tile = model.getTile(nx, ny);
       if (tile === TILE_TYPES.HARD || tile === TILE_TYPES.SUDDEN) break;
       blast.add(tileKey(nx, ny));
-      if (tile === TILE_TYPES.SOFT) break;
+      if (tile === TILE_TYPES.SOFT && !pierce) break;
     }
   }
   return blast;
 }
 
-/**
- * BFS from (startX, startY) returning first step toward closest tile satisfying `goalFn`.
- */
 function bfsFirstStep(model, startX, startY, goalFn, { avoidDanger = null, maxDist = 14, extraBombKey = null } = {}) {
   const startKey = tileKey(startX, startY);
   if (goalFn(startX, startY, 0)) {
@@ -91,8 +86,8 @@ function bfsFirstStep(model, startX, startY, goalFn, { avoidDanger = null, maxDi
   return null;
 }
 
-function hasEscapeAfterBomb(model, bx, by, range, existingDanger) {
-  const hypotheticalBlast = getHypotheticalBlastSet(model, bx, by, range);
+function hasEscapeAfterBomb(model, bx, by, range, pierce, existingDanger) {
+  const hypotheticalBlast = getHypotheticalBlastSet(model, bx, by, range, pierce);
   const startKey = tileKey(bx, by);
   const visited = new Set([startKey]);
   const queue = [{ x: bx, y: by, dist: 0 }];
@@ -109,7 +104,6 @@ function hasEscapeAfterBomb(model, bx, by, range, existingDanger) {
       const key = tileKey(nx, ny);
       if (visited.has(key)) continue;
       if (!isWalkable(model, nx, ny, startKey)) continue;
-      // Don't walk through active flames
       if (existingDanger.get(key) === 0) continue;
 
       visited.add(key);
@@ -129,15 +123,13 @@ function stepDirectionToward(player, targetX, targetY) {
   if (Math.abs(dx) < 0.08 && Math.abs(dy) < 0.08) {
     return { dx: 0, dy: 0 };
   }
-  // Align along dominant axis for crisp corridor navigation
   if (Math.abs(dx) >= Math.abs(dy)) {
     return { dx: dx > 0 ? 1 : -1, dy: 0 };
   }
   return { dx: 0, dy: dy > 0 ? 1 : -1 };
 }
 
-function isAdjacentToTarget(model, x, y, playerId) {
-  // Check adjacent soft brick
+function isAdjacentToTarget(model, x, y, player) {
   for (let i = 0; i < CARDINALS.length; i += 1) {
     const nx = x + CARDINALS[i].dx;
     const ny = y + CARDINALS[i].dy;
@@ -146,13 +138,13 @@ function isAdjacentToTarget(model, x, y, playerId) {
     }
   }
 
-  // Check if an enemy is within blast range along line-of-sight
-  const enemies = model.players.filter((p) => p.alive && p.id !== playerId);
+  const enemies = model.players.filter((p) => p.alive && p.id !== player.id);
+  const engageDist = player.hasPierce ? Math.min(player.range, 4) : 2;
   for (let i = 0; i < enemies.length; i += 1) {
     const e = enemies[i];
     const ex = Math.round(e.x);
     const ey = Math.round(e.y);
-    if (Math.abs(ex - x) + Math.abs(ey - y) <= 2) {
+    if (Math.abs(ex - x) + Math.abs(ey - y) <= engageDist) {
       return { hitEnemy: true, hitSoft: false };
     }
   }
@@ -162,6 +154,7 @@ function isAdjacentToTarget(model, x, y, playerId) {
 
 /**
  * Choose input `{ dx, dy, placeBomb }` for a Bot player at difficulty 'easy' | 'medium' | 'hard'.
+ * Aware of sliding bombs, piercing blast rays, Sudden Death, and prioritizes special skills.
  */
 export function chooseBomberInput(model, playerId, difficulty = 'medium', nowMs = Date.now()) {
   if (!model || model.status !== 'playing') {
@@ -185,7 +178,7 @@ export function chooseBomberInput(model, playerId, difficulty = 'medium', nowMs 
     targetY: ty,
   };
 
-  // Priority 1: Always dodge immediately if standing in danger!
+  // Priority 1: Always dodge immediately if standing in danger (including sliding bombs & piercing rays)
   const currentDangerMs = dangerMap.get(curKey);
   if (currentDangerMs !== undefined && currentDangerMs <= profile.dodgeLookaheadMs) {
     const flameOnly = new Set();
@@ -211,7 +204,6 @@ export function chooseBomberInput(model, playerId, difficulty = 'medium', nowMs 
     }
   }
 
-  // Throttle non-emergency re-planning by difficulty profile
   if (nowMs < mem.nextThinkAt) {
     const targetDanger = dangerMap.get(tileKey(mem.targetX, mem.targetY));
     if (targetDanger === undefined) {
@@ -222,29 +214,35 @@ export function chooseBomberInput(model, playerId, difficulty = 'medium', nowMs 
 
   mem.nextThinkAt = nowMs + profile.thinkIntervalMs;
 
-  // Build strict danger set so bot never walks INTO an imminent blast
   const unsafeSet = new Set();
   dangerMap.forEach((ms, key) => {
     if (ms <= profile.dodgeLookaheadMs) unsafeSet.add(key);
   });
 
-  // Occasional mistake on Easy/Medium: wander to a random safe neighbor
-  if (Math.random() < profile.mistakeChance) {
-    const safeNeighbors = CARDINALS.map((d) => ({ x: tx + d.dx, y: ty + d.dy })).filter(
-      (n) => isWalkable(model, n.x, n.y) && !unsafeSet.has(tileKey(n.x, n.y))
-    );
-    if (safeNeighbors.length > 0) {
-      const pick = safeNeighbors[Math.floor(Math.random() * safeNeighbors.length)];
-      mem.targetX = pick.x;
-      mem.targetY = pick.y;
-      botMemory.set(player.id, mem);
-      const move = stepDirectionToward(player, pick.x, pick.y);
-      return { dx: move.dx, dy: move.dy, placeBomb: false };
-    }
-  }
-
-  // Priority 2: Collect nearby safe power-up
+  // Priority 2: Collect nearby safe power-ups (prefer special skills: Shield, Pierce, Kick!)
   if (model.powerups.length > 0) {
+    const skillSet = new Set(
+      model.powerups
+        .filter((pu) => POWERUP_META[pu.type]?.isSkill)
+        .map((pu) => tileKey(pu.x, pu.y))
+    );
+    if (skillSet.size > 0) {
+      const skillStep = bfsFirstStep(
+        model,
+        tx,
+        ty,
+        (x, y) => skillSet.has(tileKey(x, y)),
+        { avoidDanger: unsafeSet, maxDist: 8 }
+      );
+      if (skillStep && skillStep.dist > 0) {
+        mem.targetX = skillStep.x;
+        mem.targetY = skillStep.y;
+        botMemory.set(player.id, mem);
+        const move = stepDirectionToward(player, skillStep.x, skillStep.y);
+        return { dx: move.dx, dy: move.dy, placeBomb: false };
+      }
+    }
+
     const puSet = new Set(model.powerups.map((pu) => tileKey(pu.x, pu.y)));
     const puStep = bfsFirstStep(
       model,
@@ -262,23 +260,38 @@ export function chooseBomberInput(model, playerId, difficulty = 'medium', nowMs 
     }
   }
 
-  // Priority 3: Place bomb if adjacent to enemy or soft brick AND safe escape exists
+  // Occasional wander on Easy/Medium so lower difficulties feel natural and beatable
+  if (Math.random() < profile.mistakeChance) {
+    const safeNeighbors = CARDINALS.map((d) => ({ x: tx + d.dx, y: ty + d.dy })).filter(
+      (n) => isWalkable(model, n.x, n.y) && !unsafeSet.has(tileKey(n.x, n.y))
+    );
+    if (safeNeighbors.length > 0) {
+      const pick = safeNeighbors[Math.floor(Math.random() * safeNeighbors.length)];
+      mem.targetX = pick.x;
+      mem.targetY = pick.y;
+      botMemory.set(player.id, mem);
+      const move = stepDirectionToward(player, pick.x, pick.y);
+      return { dx: move.dx, dy: move.dy, placeBomb: false };
+    }
+  }
+
+  // Priority 3: Place bomb if adjacent to enemy/soft brick AND safe escape exists
   if (
     player.activeBombs < player.maxBombs &&
-    !model.bombs.some((b) => b.x === tx && b.y === ty)
+    !model.bombs.some((b) => Math.round(b.x) === tx && Math.round(b.y) === ty)
   ) {
-    const targetInfo = isAdjacentToTarget(model, tx, ty, player.id);
+    const targetInfo = isAdjacentToTarget(model, tx, ty, player);
     if (
       (targetInfo.hitEnemy || targetInfo.hitSoft) &&
       Math.random() < (targetInfo.hitEnemy ? Math.min(1, profile.bombChance + 0.15) : profile.bombChance) &&
-      hasEscapeAfterBomb(model, tx, ty, player.range, dangerMap)
+      hasEscapeAfterBomb(model, tx, ty, player.range, Boolean(player.hasPierce), dangerMap)
     ) {
       botMemory.set(player.id, mem);
       return { dx: 0, dy: 0, placeBomb: true };
     }
   }
 
-  // Priority 4: Move toward nearest enemy or soft brick to open up the map
+  // Priority 4: Move toward nearest enemy or soft brick
   const enemyTiles = new Set(
     model.players
       .filter((p) => p.alive && p.id !== player.id)
@@ -311,7 +324,6 @@ export function chooseBomberInput(model, playerId, difficulty = 'medium', nowMs 
     return { dx: move.dx, dy: move.dy, placeBomb: false };
   }
 
-  // Fallback: stay centered on current safe tile
   mem.targetX = tx;
   mem.targetY = ty;
   botMemory.set(player.id, mem);

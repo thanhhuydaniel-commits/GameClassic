@@ -52,7 +52,7 @@ export class BomberRoomService {
     return services.db;
   }
 
-  async createRoom({ playerName, colorId, duration = 90, totalSets = 3 } = {}) {
+  async createRoom({ playerName, colorId, duration = 90, totalSets = 3, mapMode = 'random' } = {}) {
     const db = this._requireDb();
     const user = await ensureAnonymousUser();
     await this.leaveRoom();
@@ -78,7 +78,7 @@ export class BomberRoomService {
     await set(roomRef, {
       hostUid: user.uid,
       status: 'waiting',
-      config: { duration, totalSets },
+      config: { duration, totalSets, mapMode: mapMode || 'random' },
       currentSet: 1,
       matchSeq: 1,
       createdAt: now,
@@ -232,12 +232,13 @@ export class BomberRoomService {
     return true;
   }
 
-  async updateConfig({ duration, totalSets }) {
+  async updateConfig({ duration, totalSets, mapMode = 'random' }) {
     if (!this.activeRoomCode || !this.isHost) return;
     const db = this._requireDb();
     await set(ref(db, `${ROOT_PATH}/${this.activeRoomCode}/config`), {
       duration,
       totalSets,
+      mapMode: mapMode || 'random',
     });
   }
 

@@ -136,6 +136,9 @@
           "totalSets": {
             ".validate": "newData.isNumber() && (newData.val() === 1 || newData.val() === 3 || newData.val() === 5)"
           },
+          "mapMode": {
+            ".validate": "newData.isString() && newData.val().matches(/^(random|meadow|desert|glacier|volcano|jungle)$/)"
+          },
           "$other": { ".validate": false }
         },
         "usedColors": {
@@ -336,6 +339,9 @@
           "totalSets": {
             ".validate": "newData.isNumber() && (newData.val() === 1 || newData.val() === 3 || newData.val() === 5)"
           },
+          "mapMode": {
+            ".validate": "newData.isString() && newData.val().matches(/^(random|meadow|desert|glacier|volcano|jungle)$/)"
+          },
           "$other": { ".validate": false }
         },
         "usedColors": {
@@ -393,11 +399,13 @@
         },
         "state": {
           ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
-          ".validate": "newData.hasChildren(['status', 'currentSet', 'totalSets', 'duration', 'timeRemainingMs', 'intermissionRemainingMs', 'suddenDeathActive', 'suddenDeathIndex', 'roundWinnerId', 'roundEndReason', 'grid', 'playersJson', 'bombsJson', 'explosionsJson', 'powerupsJson', 'tickSeq'])",
+          ".validate": "newData.hasChildren(['status', 'currentSet', 'totalSets', 'duration', 'mapId', 'mapMode', 'timeRemainingMs', 'intermissionRemainingMs', 'suddenDeathActive', 'suddenDeathIndex', 'roundWinnerId', 'roundEndReason', 'grid', 'playersJson', 'bombsJson', 'explosionsJson', 'powerupsJson', 'tickSeq'])",
           "status": { ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'playing' || newData.val() === 'intermission' || newData.val() === 'finished')" },
           "currentSet": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10" },
           "totalSets": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10" },
           "duration": { ".validate": "newData.isNumber() && newData.val() >= 10 && newData.val() <= 300" },
+          "mapId": { ".validate": "newData.isString() && newData.val().matches(/^(meadow|desert|glacier|volcano|jungle)$/)" },
+          "mapMode": { ".validate": "newData.isString() && newData.val().matches(/^(random|meadow|desert|glacier|volcano|jungle)$/)" },
           "timeRemainingMs": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 300000" },
           "intermissionRemainingMs": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" },
           "suddenDeathActive": { ".validate": "newData.isBoolean()" },
@@ -405,8 +413,8 @@
           "roundWinnerId": { ".validate": "newData.isString() && newData.val().length <= 128" },
           "roundEndReason": { ".validate": "newData.isString() && newData.val().length <= 32" },
           "grid": { ".validate": "newData.isString() && newData.val().length === 143" },
-          "playersJson": { ".validate": "newData.isString() && newData.val().length <= 4096" },
-          "bombsJson": { ".validate": "newData.isString() && newData.val().length <= 4096" },
+          "playersJson": { ".validate": "newData.isString() && newData.val().length <= 6144" },
+          "bombsJson": { ".validate": "newData.isString() && newData.val().length <= 6144" },
           "explosionsJson": { ".validate": "newData.isString() && newData.val().length <= 8192" },
           "powerupsJson": { ".validate": "newData.isString() && newData.val().length <= 4096" },
           "tickSeq": { ".validate": "newData.isNumber() && newData.val() >= 0" },
