@@ -1,4 +1,4 @@
-import { BOT_FUN_NAMES, MAP_THEMES, PLAYER_COLORS, POWERUP_META, TILE_TYPES } from './bomberConstants.js';
+import { BOMB_SLIDE_SPEED, BOT_FUN_NAMES, MAP_THEMES, PLAYER_COLORS, POWERUP_META, TILE_TYPES } from './bomberConstants.js';
 import { BomberModel } from './bomberModel.js';
 import { chooseBomberInput, resetBomberAiMemory } from './bomberAi.js';
 import { BomberView } from './bomberView.js';
@@ -6,8 +6,7 @@ import { BomberRoomService, normalizeRoomCode, sanitizePlayerName } from './bomb
 import { sound } from '../../core/sound.js';
 
 const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
-const SNAPSHOT_INTERVAL_MS = 55; // ~18 Hz host state broadcast
-const INPUT_PUSH_MIN_MS = 40;
+const SNAPSHOT_INTERVAL_MS = 50; // ~20 Hz host state broadcast (coalesced in roomService)
 
 const KEY_TO_DIR = {
   ArrowUp: 'up',
@@ -53,11 +52,14 @@ export class BomberController {
     this.remoteInputs = {};
     this.lastAppliedBombSeq = new Map();
     this.lastSnapshotPushAt = 0;
-    this.lastInputPushAt = 0;
     this.lastSentInputSig = '';
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this._prevGuestSnapshotMeta = null;
+    this.guestTargetPlayers = new Map();
+    this.guestRenderPlayers = new Map();
+    this.guestTargetBombs = new Map();
+    this.guestRenderBombs = new Map();
 
     this._loadSavedNickname();
     this._bindEvents();
@@ -511,10 +513,10 @@ export class BomberController {
         this._showResultScreen();
       }
     } else {
+      // Online Guest: immediately push any input change (coalesced in roomService — never drops key-up/bomb!)
       const sig = `${dir.dx},${dir.dy},${this.localBombSeq}`;
-      if (sig !== this.lastSentInputSig && nowMs - this.lastInputPushAt >= INPUT_PUSH_MIN_MS) {
+      if (sig !== this.lastSentInputSig) {
         this.lastSentInputSig = sig;
-        this.lastInputPushAt = nowMs;
         this.roomService
           .sendInput({
             dx: dir.dx,
@@ -524,13 +526,155 @@ export class BomberController {
           .catch(() => {});
       }
 
-      const state = this.model.getState();
-      this._renderPlayState(state, myUid, nowMs);
+      const rawState = this.model.getState();
+      const renderState = this._stepGuestInterpolation(rawState, myUid, dir, dtMs);
+      this._renderPlayState(renderState, myUid, nowMs);
 
-      if (state.status === 'finished') {
+      if (rawState.status === 'finished') {
         this._showResultScreen();
       }
     }
+  }
+
+  _resetGuestInterpolation() {
+    this.guestTargetPlayers.clear();
+    this.guestRenderPlayers.clear();
+    this.guestTargetBombs.clear();
+    this.guestRenderBombs.clear();
+  }
+
+  _syncGuestTargetsFromState(nextState, myUid, isRoundChanged) {
+    if (isRoundChanged) {
+      this._resetGuestInterpolation();
+    }
+
+    const activePlayerIds = new Set();
+    (nextState.players || []).forEach((p) => {
+      activePlayerIds.add(p.id);
+      const prevTarget = this.guestTargetPlayers.get(p.id);
+      this.guestTargetPlayers.set(p.id, { x: p.x, y: p.y, dir: p.dir, alive: p.alive });
+
+      const curRender = this.guestRenderPlayers.get(p.id);
+      const respawned = prevTarget && !prevTarget.alive && p.alive;
+      if (!curRender || respawned || !p.alive) {
+        this.guestRenderPlayers.set(p.id, { x: p.x, y: p.y, dir: p.dir });
+      } else {
+        const dist = Math.hypot(curRender.x - p.x, curRender.y - p.y);
+        const snapThreshold = p.id === myUid ? 1.4 : 2.0;
+        if (dist > snapThreshold) {
+          curRender.x = p.x;
+          curRender.y = p.y;
+          curRender.dir = p.dir;
+        }
+      }
+    });
+    for (const id of this.guestRenderPlayers.keys()) {
+      if (!activePlayerIds.has(id)) {
+        this.guestRenderPlayers.delete(id);
+        this.guestTargetPlayers.delete(id);
+      }
+    }
+
+    const activeBombIds = new Set();
+    (nextState.bombs || []).forEach((b) => {
+      activeBombIds.add(b.id);
+      this.guestTargetBombs.set(b.id, { x: b.x, y: b.y, vx: b.vx || 0, vy: b.vy || 0 });
+      const curBomb = this.guestRenderBombs.get(b.id);
+      if (!curBomb || Math.hypot(curBomb.x - b.x, curBomb.y - b.y) > 2.2) {
+        this.guestRenderBombs.set(b.id, { x: b.x, y: b.y });
+      }
+    });
+    for (const id of this.guestRenderBombs.keys()) {
+      if (!activeBombIds.has(id)) {
+        this.guestRenderBombs.delete(id);
+        this.guestTargetBombs.delete(id);
+      }
+    }
+  }
+
+  _stepGuestInterpolation(rawState, myUid, dir, dtMs) {
+    const dtSec = dtMs / 1000;
+    const otherBlend = 1 - Math.exp(-16 * dtSec);
+    const bombBlend = 1 - Math.exp(-18 * dtSec);
+
+    // 1. Local prediction + smooth reconciliation for the Guest's own character
+    const myModelPlayer = this.model.players?.find((p) => p.id === myUid);
+    if (myModelPlayer && myModelPlayer.alive && rawState.status === 'playing') {
+      let cur = this.guestRenderPlayers.get(myUid);
+      if (!cur) {
+        cur = { x: myModelPlayer.x, y: myModelPlayer.y, dir: myModelPlayer.dir };
+        this.guestRenderPlayers.set(myUid, cur);
+      }
+
+      myModelPlayer.x = cur.x;
+      myModelPlayer.y = cur.y;
+      myModelPlayer.dir = cur.dir;
+      const predicted = this.model.predictPlayerMove(myUid, dir, dtMs);
+      if (predicted) {
+        cur.x = predicted.x;
+        cur.y = predicted.y;
+        cur.dir = predicted.dir;
+      }
+
+      const hostTarget = this.guestTargetPlayers.get(myUid);
+      if (hostTarget) {
+        const err = Math.hypot(hostTarget.x - cur.x, hostTarget.y - cur.y);
+        if (err > 1.4) {
+          cur.x = hostTarget.x;
+          cur.y = hostTarget.y;
+          cur.dir = hostTarget.dir;
+        } else if (err > 0.015) {
+          const isMoving = dir.dx !== 0 || dir.dy !== 0;
+          const reconRate = isMoving ? 6.5 : 14;
+          const k = 1 - Math.exp(-reconRate * dtSec);
+          cur.x += (hostTarget.x - cur.x) * k;
+          cur.y += (hostTarget.y - cur.y) * k;
+        }
+      }
+    }
+
+    // 2. Smooth 60fps interpolation for all other players
+    const smoothPlayers = (rawState.players || []).map((p) => {
+      if (p.id === myUid) {
+        const cur = this.guestRenderPlayers.get(myUid);
+        return cur ? { ...p, x: cur.x, y: cur.y, dir: cur.dir } : p;
+      }
+      const target = this.guestTargetPlayers.get(p.id) || p;
+      let cur = this.guestRenderPlayers.get(p.id);
+      if (!cur) {
+        cur = { x: target.x, y: target.y, dir: target.dir };
+        this.guestRenderPlayers.set(p.id, cur);
+      } else {
+        cur.x += (target.x - cur.x) * otherBlend;
+        cur.y += (target.y - cur.y) * otherBlend;
+        cur.dir = target.dir;
+      }
+      return { ...p, x: cur.x, y: cur.y, dir: cur.dir };
+    });
+
+    // 3. Smooth 60fps interpolation for sliding bombs
+    const smoothBombs = (rawState.bombs || []).map((b) => {
+      const target = this.guestTargetBombs.get(b.id) || b;
+      let cur = this.guestRenderBombs.get(b.id);
+      if (!cur) {
+        cur = { x: target.x, y: target.y };
+        this.guestRenderBombs.set(b.id, cur);
+      } else {
+        if (target.vx || target.vy) {
+          cur.x += target.vx * BOMB_SLIDE_SPEED * dtSec;
+          cur.y += target.vy * BOMB_SLIDE_SPEED * dtSec;
+        }
+        cur.x += (target.x - cur.x) * bombBlend;
+        cur.y += (target.y - cur.y) * bombBlend;
+      }
+      return { ...b, x: cur.x, y: cur.y };
+    });
+
+    return {
+      ...rawState,
+      players: smoothPlayers,
+      bombs: smoothBombs,
+    };
   }
 
   _handleModelEvents(events = []) {
@@ -742,6 +886,7 @@ export class BomberController {
     this.localBombSeq = 0;
     this.lastSentInputSig = '';
     this._prevGuestSnapshotMeta = null;
+    this._resetGuestInterpolation();
 
     const url = new URL(window.location.href);
     url.searchParams.set('game', 'bomber');
@@ -760,6 +905,8 @@ export class BomberController {
         const prevState = this._prevGuestSnapshotMeta;
         this.model.applySnapshot(snapshot);
         const nextState = this.model.getState();
+        const isRoundChanged = Boolean(!prevState || prevState.currentSet !== nextState.currentSet);
+        this._syncGuestTargetsFromState(nextState, this.roomService.myUid, isRoundChanged);
         this._emitGuestVisualDiffs(prevState, nextState);
         this._prevGuestSnapshotMeta = {
           currentSet: nextState.currentSet,
@@ -811,9 +958,11 @@ export class BomberController {
         this.rematchTriggered = false;
         this.lastAppliedBombSeq.clear();
         this._prevGuestSnapshotMeta = null;
+        this._resetGuestInterpolation();
         this.view.clearEffects();
         if (data.state && !this.roomService.isHost) {
           this.model.applySnapshot(data.state);
+          this._syncGuestTargetsFromState(this.model.getState(), this.roomService.myUid, true);
         }
         this.screen = 'play';
         this.view.showScreen('play');
@@ -938,6 +1087,7 @@ export class BomberController {
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this._prevGuestSnapshotMeta = null;
+    this._resetGuestInterpolation();
 
     const url = new URL(window.location.href);
     let urlChanged = false;

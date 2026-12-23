@@ -142,6 +142,12 @@ export class BomberView {
     // Visual effects & cached state
     this._lastLiveScoreSig = '';
     this._lastAppliedMapId = '';
+    this._hudCache = {};
+    this._staticCanvas = null;
+    this._staticCacheKey = '';
+    this._spriteMapId = '';
+    this._softSprite = null;
+    this._suddenSprite = null;
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
@@ -151,6 +157,61 @@ export class BomberView {
 
     this._renderColorSwatches(this.colorPaletteEl, 'setup');
     this._renderColorSwatches(this.waitingColorPaletteEl, 'waiting');
+  }
+
+  _createOffscreenCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  _ensureStaticCaches(state, theme) {
+    const pal = theme.palette;
+
+    // 1. Soft brick & sudden death 60x60 tile sprites per map theme
+    if (this._spriteMapId !== theme.id) {
+      this._spriteMapId = theme.id;
+      this._softSprite = this._createOffscreenCanvas(TILE_PX, TILE_PX);
+      this._drawSoftBrick(this._softSprite.getContext('2d'), theme.id, pal, 0, 0);
+
+      this._suddenSprite = this._createOffscreenCanvas(TILE_PX, TILE_PX);
+      this._drawSuddenWall(this._suddenSprite.getContext('2d'), pal, 0, 0);
+    }
+
+    // 2. Static floor + procedural patterns + HARD walls offscreen canvas
+    let hardSig = theme.id;
+    for (let y = 0; y < GRID_ROWS; y += 1) {
+      const row = state.grid[y];
+      for (let x = 0; x < GRID_COLS; x += 1) {
+        if (row[x] === TILE_TYPES.HARD) {
+          hardSig += `,${x}:${y}`;
+        }
+      }
+    }
+
+    if (this._staticCacheKey === hardSig && this._staticCanvas) return;
+    this._staticCacheKey = hardSig;
+    if (!this._staticCanvas) {
+      this._staticCanvas = this._createOffscreenCanvas(CANVAS_W, CANVAS_H);
+    }
+    const sctx = this._staticCanvas.getContext('2d');
+    sctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+    for (let y = 0; y < GRID_ROWS; y += 1) {
+      for (let x = 0; x < GRID_COLS; x += 1) {
+        const px = x * TILE_PX;
+        const py = y * TILE_PX;
+        sctx.fillStyle = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
+        sctx.fillRect(px, py, TILE_PX, TILE_PX);
+
+        if (state.grid[y][x] === TILE_TYPES.HARD) {
+          this._drawHardWall(sctx, theme.id, pal, px, py);
+        } else {
+          this._drawFloorPattern(sctx, theme.id, x, y, px, py);
+        }
+      }
+    }
   }
 
   _getTheme(mapId) {
@@ -321,7 +382,13 @@ export class BomberView {
   }
 
   updateHud(state, myId) {
-    this.setBadgeEl.textContent = `Hiệp ${state.currentSet}/${state.totalSets}`;
+    const cache = this._hudCache;
+    const setText = `Hiệp ${state.currentSet}/${state.totalSets}`;
+    if (cache.setText !== setText) {
+      cache.setText = setText;
+      this.setBadgeEl.textContent = setText;
+    }
+
     const theme = this._getTheme(state.mapId);
     if (this._lastAppliedMapId !== theme.id) {
       this._lastAppliedMapId = theme.id;
@@ -336,22 +403,56 @@ export class BomberView {
     }
 
     const timeLeftSec = Math.max(0, Math.ceil((state.timeRemainingMs || 0) / 1000));
-    this.timerEl.textContent = `${timeLeftSec}s`;
-    this.timerEl.classList.toggle(
-      'shooter-timer--urgent',
-      Boolean(state.suddenDeathActive) || (timeLeftSec <= 10 && timeLeftSec > 0)
-    );
-    this.suddenBadgeEl.hidden = !state.suddenDeathActive;
+    const timeText = `${timeLeftSec}s`;
+    if (cache.timeText !== timeText) {
+      cache.timeText = timeText;
+      this.timerEl.textContent = timeText;
+    }
+
+    const isUrgent = Boolean(state.suddenDeathActive) || (timeLeftSec <= 10 && timeLeftSec > 0);
+    if (cache.isUrgent !== isUrgent) {
+      cache.isUrgent = isUrgent;
+      this.timerEl.classList.toggle('shooter-timer--urgent', isUrgent);
+    }
+
+    const isSudden = Boolean(state.suddenDeathActive);
+    if (cache.isSudden !== isSudden) {
+      cache.isSudden = isSudden;
+      this.suddenBadgeEl.hidden = !isSudden;
+    }
 
     const me = state.players.find((p) => p.id === myId);
     if (me) {
-      this.statBombsEl.textContent = String(me.maxBombs);
-      this.statRangeEl.textContent = String(me.range);
-      const speedLv = Math.max(1, Math.round((me.speed - BASE_PLAYER_SPEED) / SPEED_STEP) + 1);
-      this.statSpeedEl.textContent = String(speedLv);
-      this.skillShieldEl?.classList.toggle('is-owned', Boolean(me.hasShield));
-      this.skillKickEl?.classList.toggle('is-owned', Boolean(me.canKick));
-      this.skillPierceEl?.classList.toggle('is-owned', Boolean(me.hasPierce));
+      const bombsStr = String(me.maxBombs);
+      if (cache.bombs !== bombsStr) {
+        cache.bombs = bombsStr;
+        this.statBombsEl.textContent = bombsStr;
+      }
+      const rangeStr = String(me.range);
+      if (cache.range !== rangeStr) {
+        cache.range = rangeStr;
+        this.statRangeEl.textContent = rangeStr;
+      }
+      const speedStr = String(Math.max(1, Math.round((me.speed - BASE_PLAYER_SPEED) / SPEED_STEP) + 1));
+      if (cache.speed !== speedStr) {
+        cache.speed = speedStr;
+        this.statSpeedEl.textContent = speedStr;
+      }
+      const hasShield = Boolean(me.hasShield);
+      if (cache.hasShield !== hasShield) {
+        cache.hasShield = hasShield;
+        this.skillShieldEl?.classList.toggle('is-owned', hasShield);
+      }
+      const canKick = Boolean(me.canKick);
+      if (cache.canKick !== canKick) {
+        cache.canKick = canKick;
+        this.skillKickEl?.classList.toggle('is-owned', canKick);
+      }
+      const hasPierce = Boolean(me.hasPierce);
+      if (cache.hasPierce !== hasPierce) {
+        cache.hasPierce = hasPierce;
+        this.skillPierceEl?.classList.toggle('is-owned', hasPierce);
+      }
     }
   }
 
@@ -529,29 +630,21 @@ export class BomberView {
     if (!ctx || !state || !state.grid) return;
 
     const theme = this._getTheme(state.mapId);
-    const pal = theme.palette;
+    this._ensureStaticCaches(state, theme);
 
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    // 1. Blit cached static floor + patterns + HARD walls in 1 call
+    ctx.drawImage(this._staticCanvas, 0, 0);
 
-    // 1. Draw 13x11 themed tile map
+    // 1b. Blit dynamic SOFT bricks & SUDDEN walls from cached sprites
     for (let y = 0; y < GRID_ROWS; y += 1) {
+      const row = state.grid[y];
+      const py = y * TILE_PX;
       for (let x = 0; x < GRID_COLS; x += 1) {
-        const tile = state.grid[y][x];
-        const px = x * TILE_PX;
-        const py = y * TILE_PX;
-
-        // Base floor tile
-        ctx.fillStyle = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
-        ctx.fillRect(px, py, TILE_PX, TILE_PX);
-
-        if (tile === TILE_TYPES.EMPTY) {
-          this._drawFloorPattern(ctx, theme.id, x, y, px, py);
-        } else if (tile === TILE_TYPES.HARD) {
-          this._drawHardWall(ctx, theme.id, pal, px, py);
-        } else if (tile === TILE_TYPES.SOFT) {
-          this._drawSoftBrick(ctx, theme.id, pal, px, py);
+        const tile = row[x];
+        if (tile === TILE_TYPES.SOFT) {
+          ctx.drawImage(this._softSprite, x * TILE_PX, py);
         } else if (tile === TILE_TYPES.SUDDEN) {
-          this._drawSuddenWall(ctx, pal, px, py);
+          ctx.drawImage(this._suddenSprite, x * TILE_PX, py);
         }
       }
     }
@@ -969,36 +1062,36 @@ export class BomberView {
     // Ground shadow
     ctx.fillStyle = 'rgba(22, 33, 62, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 19, 17, 6.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 18, 16, 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Local player gold indicator ring
+    // Local player gold indicator ring (fits strictly inside 60x60 tile block)
     if (isMe) {
       ctx.beginPath();
-      ctx.arc(cx, cy + 2, 23 + (this.reducedMotion ? 0 : Math.sin(nowMs / 260) * 1.5), 0, Math.PI * 2);
+      ctx.arc(cx, cy + 1, 22.5 + (this.reducedMotion ? 0 : Math.sin(nowMs / 260) * 1.2), 0, Math.PI * 2);
       ctx.strokeStyle = '#ffd23f';
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 3;
       ctx.stroke();
     }
 
-    // Character body
+    // Character body (fits strictly inside 60x60 tile block without clipping neighbor walls)
     ctx.beginPath();
-    ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 19, 0, Math.PI * 2);
     ctx.fillStyle = colorInfo.hex;
     ctx.fill();
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3;
     ctx.strokeStyle = '#16213e';
     ctx.stroke();
 
     // Visor face plate oriented by p.dir
     let ox = 0;
     let oy = 2;
-    if (p.dir === 'up') oy = -5;
-    else if (p.dir === 'down') oy = 5;
-    else if (p.dir === 'left') ox = -5;
-    else if (p.dir === 'right') ox = 5;
+    if (p.dir === 'up') oy = -4.5;
+    else if (p.dir === 'down') oy = 4.5;
+    else if (p.dir === 'left') ox = -4.5;
+    else if (p.dir === 'right') ox = 4.5;
 
-    drawRoundedRect(ctx, cx - 11 + ox, cy - 6 + oy, 22, 12, 6);
+    drawRoundedRect(ctx, cx - 10.5 + ox, cy - 5.5 + oy, 21, 11, 5.5);
     ctx.fillStyle = '#fff7ed';
     ctx.fill();
     ctx.lineWidth = 2;
@@ -1008,18 +1101,18 @@ export class BomberView {
     // Eyes
     ctx.fillStyle = '#16213e';
     ctx.beginPath();
-    ctx.arc(cx - 4 + ox * 1.15, cy + oy, 2.3, 0, Math.PI * 2);
-    ctx.arc(cx + 4 + ox * 1.15, cy + oy, 2.3, 0, Math.PI * 2);
+    ctx.arc(cx - 3.8 + ox * 1.12, cy + oy, 2.2, 0, Math.PI * 2);
+    ctx.arc(cx + 3.8 + ox * 1.12, cy + oy, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
     // Energy Shield Aura Bubble when p.hasShield === true
     if (p.hasShield) {
-      const shieldR = 25 + (this.reducedMotion ? 0 : Math.sin(nowMs / 190) * 1.8);
+      const shieldR = 23.8 + (this.reducedMotion ? 0 : Math.sin(nowMs / 190) * 1.4);
       ctx.beginPath();
       ctx.arc(cx, cy, shieldR, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
       ctx.fill();
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.4;
       ctx.strokeStyle = '#38bdf8';
       ctx.stroke();
     }
