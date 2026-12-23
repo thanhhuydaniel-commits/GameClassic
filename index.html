@@ -326,6 +326,45 @@
                 </svg>
               </button>
             </article>
+
+            <!-- Battleship Card (NEW ACTIVE GAME) -->
+            <article class="game-card game-card--active" aria-labelledby="battleship-card-title">
+              <div class="game-card-media game-card-media--battleship">
+                <div class="card-sticker-row">
+                  <span class="sticker sticker--sky">Hải chiến</span>
+                  <span class="sticker sticker--mint">Đang mở</span>
+                </div>
+                <svg viewBox="0 0 132 132" fill="none" aria-hidden="true">
+                  <circle cx="94" cy="36" r="22" fill="#e0f2fe" stroke="#16213e" stroke-width="2.6" />
+                  <circle cx="94" cy="36" r="13" stroke="#0284c7" stroke-width="2" stroke-dasharray="4 3" />
+                  <path d="M94 16v40M74 36h40" stroke="#0284c7" stroke-width="1.8" opacity="0.6" />
+                  <circle cx="101" cy="29" r="3.5" fill="#e11d48" />
+                  <path d="M18 82h96l-10 18H28L18 82z" fill="#334155" stroke="#16213e" stroke-width="3.2" stroke-linejoin="round" />
+                  <path d="M36 82V66h24v16M66 82V58h18v24" fill="#64748b" stroke="#16213e" stroke-width="2.8" stroke-linejoin="round" />
+                  <path d="M48 66v-8M75 58v-9h8" stroke="#16213e" stroke-width="3" stroke-linecap="round" />
+                  <path d="M12 106q12-7 24 0t24 0 24 0 24 0 12 0" stroke="#0284c7" stroke-width="4" stroke-linecap="round" />
+                </svg>
+              </div>
+
+              <div class="game-card-body">
+                <h3 id="battleship-card-title" class="game-card-title">Bắn Thuyền</h3>
+                <p class="game-card-desc">
+                  Hải chiến 10×10 kịch tính: dàn trận 5 chiến hạm, bắn trúng nổ liên hoàn tạo combo và đánh chìm toàn bộ hạm đội địch.
+                </p>
+                <div class="chip-row" aria-label="Chế độ chơi">
+                  <span class="tag-chip">2 người</span>
+                  <span class="tag-chip">Đấu Bot</span>
+                  <span class="tag-chip">Online</span>
+                </div>
+              </div>
+
+              <button type="button" id="play-battleship-btn" class="card-cta-bar">
+                <span>Vào chơi Bắn Thuyền</span>
+                <svg class="icon-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </article>
           </div>
         </section>
 
@@ -1458,6 +1497,306 @@
                 <button type="button" id="bomber-exit-result-btn" class="btn btn--ghost btn--full">
                   Thoát trận
                 </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= BATTLESHIP GAME (HẢI CHIẾN 10x10) ================= -->
+        <section id="battleship-view" class="game-view" hidden aria-labelledby="bs-title">
+          <!-- STAGE 1: SETUP & ONLINE WAITING ROOM -->
+          <div id="bs-setup-screen" class="caro-setup-screen">
+            <div class="setup-card">
+              <div class="setup-header">
+                <button type="button" id="bs-back-to-lobby-btn" class="btn btn--ghost btn--sm">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M19 12H5M11 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  <span>Sảnh</span>
+                </button>
+                <h1 id="bs-title" class="game-heading">Bắn Thuyền 10×10</h1>
+              </div>
+
+              <div class="mode-switch" role="tablist" aria-label="Chế độ chơi Bắn Thuyền">
+                <button type="button" id="bs-mode-bot-btn" class="mode-tab is-active" role="tab" aria-selected="true">
+                  Đấu Bot
+                </button>
+                <button type="button" id="bs-mode-online-btn" class="mode-tab" role="tab" aria-selected="false">
+                  Online (2 người)
+                </button>
+              </div>
+
+              <!-- PANEL A: ĐẤU BOT -->
+              <div id="bs-setup-bot-panel" class="setup-panel">
+                <div class="field-group">
+                  <label for="bs-bot-player-name" class="field-label">Biệt danh Đô đốc của bạn (tùy chọn)</label>
+                  <input
+                    id="bs-bot-player-name"
+                    type="text"
+                    class="text-input"
+                    placeholder="Mặc định: Bạn"
+                    maxlength="18"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="field-group" role="group" aria-label="Độ khó Bot Bắn Thuyền">
+                  <span class="field-label">Chọn độ khó Bot</span>
+                  <div class="difficulty-pills">
+                    <button type="button" class="bs-pill-btn bs-diff-btn" data-difficulty="easy" aria-pressed="false">Dễ</button>
+                    <button type="button" class="bs-pill-btn bs-diff-btn is-active" data-difficulty="medium" aria-pressed="true">Trung bình</button>
+                    <button type="button" class="bs-pill-btn bs-diff-btn" data-difficulty="hard" aria-pressed="false">Khó</button>
+                  </div>
+                </div>
+
+                <div class="target-legend" aria-label="5 chiến hạm chuẩn">
+                  <span class="legend-chip bs-chip-fleet">Sân Bay (5)</span>
+                  <span class="legend-chip bs-chip-fleet">Thiết Giáp (4)</span>
+                  <span class="legend-chip bs-chip-fleet">Tuần Dương (3)</span>
+                  <span class="legend-chip bs-chip-fleet">Tàu Ngầm (3)</span>
+                  <span class="legend-chip bs-chip-fleet">Khu Trục (2)</span>
+                </div>
+
+                <button type="button" id="bs-start-bot-btn" class="btn btn--primary btn--lg btn--full">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M8 5v14l11-7L8 5z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                  </svg>
+                  <span>Vào dàn trận</span>
+                </button>
+              </div>
+
+              <!-- PANEL B: ONLINE -->
+              <div id="bs-setup-online-panel" class="setup-panel" hidden>
+                <div class="notice-box notice-box--warn" id="bs-firebase-notice" hidden>
+                  <strong>Chưa cấu hình Firebase (.env)</strong>
+                  <p>Điền thông số Firebase trong <code>.env</code> và cập nhật <code>database.rules.json</code> để chơi Online.</p>
+                </div>
+
+                <div id="bs-room-setup-controls" class="room-controls">
+                  <div class="field-group">
+                    <label for="bs-online-nickname-input" class="field-label">Biệt danh tạm thời của bạn</label>
+                    <input
+                      id="bs-online-nickname-input"
+                      type="text"
+                      class="text-input"
+                      placeholder="VD: Đô đốc Hải quân, Thuyền trưởng..."
+                      maxlength="18"
+                      autocomplete="off"
+                    />
+                  </div>
+
+                  <button type="button" id="bs-create-room-btn" class="btn btn--primary btn--lg btn--full">
+                    Tạo phòng mới (Hạm đội 1)
+                  </button>
+
+                  <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
+
+                  <form id="bs-join-room-form" class="join-form" novalidate>
+                    <label for="bs-room-code-input" class="sr-only">Mã phòng 5 ký tự</label>
+                    <input
+                      id="bs-room-code-input"
+                      type="text"
+                      class="text-input code-input"
+                      placeholder="Nhập mã phòng (VD: BS7K2)"
+                      maxlength="6"
+                      autocomplete="off"
+                      autocapitalize="characters"
+                      spellcheck="false"
+                    />
+                    <button type="submit" id="bs-join-room-btn" class="btn btn--orange">Vào phòng</button>
+                  </form>
+                </div>
+
+                <!-- Online 2-Player Waiting Room -->
+                <div id="bs-room-waiting-lobby" class="waiting-lobby" hidden>
+                  <div class="room-code-display">
+                    <div>
+                      <span class="room-code-label">Mã phòng</span>
+                      <strong id="bs-active-room-code" class="room-code-value">-----</strong>
+                    </div>
+                    <div class="room-code-actions">
+                      <span class="room-badge" id="bs-room-state-badge">Phòng chờ</span>
+                      <button type="button" id="bs-copy-invite-btn" class="btn btn--ghost btn--sm">Copy link mời</button>
+                    </div>
+                  </div>
+
+                  <div class="waiting-players-grid">
+                    <div id="bs-waiting-slot-p1" class="player-slot bs-slot--p1">
+                      <span class="slot-tag">Chủ phòng · Hạm đội 1</span>
+                      <strong id="bs-waiting-name-p1" class="slot-name">Hạm đội 1</strong>
+                      <span id="bs-waiting-ready-p1" class="ready-pill">Chưa sẵn sàng</span>
+                    </div>
+
+                    <div id="bs-waiting-slot-p2" class="player-slot bs-slot--p2">
+                      <span class="slot-tag">Khách · Hạm đội 2</span>
+                      <strong id="bs-waiting-name-p2" class="slot-name">Đang chờ đối thủ...</strong>
+                      <span id="bs-waiting-ready-p2" class="ready-pill">Đang chờ</span>
+                    </div>
+                  </div>
+
+                  <div class="waiting-actions">
+                    <button type="button" id="bs-online-ready-btn" class="btn btn--gold btn--full">Sẵn sàng</button>
+                    <button type="button" id="bs-online-start-btn" class="btn btn--primary btn--full" disabled>Bắt đầu dàn trận</button>
+                    <p id="bs-online-wait-host-msg" class="wait-host-msg" hidden>Cả 2 đã sẵn sàng — đang chờ chủ phòng bấm Bắt đầu...</p>
+                    <button type="button" id="bs-leave-room-btn" class="btn btn--danger-ghost btn--full btn--sm">Rời phòng</button>
+                  </div>
+                </div>
+
+                <p id="bs-room-feedback-msg" class="feedback-msg" role="alert" aria-live="polite" hidden></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- STAGE 2: PHASE 1 — DÀN TRẬN ĐẶT THUYỀN 10x10 -->
+          <div id="bs-place-screen" class="bs-place-layout" hidden>
+            <div class="bs-place-board-col">
+              <div class="bs-board-card bs-board-card--place">
+                <div class="bs-board-header">
+                  <div>
+                    <h2 class="bs-board-title">Dàn trận Hạm đội 10×10</h2>
+                    <span class="bs-board-sub">Click để đặt tàu · Phím <kbd>R</kbd> hoặc chuột phải để xoay</span>
+                  </div>
+                  <span id="bs-place-mode-badge" class="room-badge room-badge--live">Đấu Bot</span>
+                </div>
+
+                <div class="bs-grid-shell">
+                  <div class="bs-col-headers" aria-hidden="true">
+                    <span></span><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span><span>I</span><span>J</span>
+                  </div>
+                  <div class="bs-grid-body">
+                    <div class="bs-row-headers" aria-hidden="true">
+                      <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
+                    </div>
+                    <div class="bs-ocean-wrap">
+                      <div id="bs-place-ships-layer" class="bs-ships-layer" aria-hidden="true"></div>
+                      <div id="bs-place-grid" class="bs-grid bs-grid--place" role="grid" aria-label="Lưới đặt tàu 10x10"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <aside class="bs-place-panel" aria-label="Bảng chọn tàu và thao tác dàn trận">
+              <div class="panel-card bs-dock-card">
+                <div class="panel-title-row">
+                  <h2 class="panel-title">5 Chiến Hạm</h2>
+                  <button type="button" id="bs-rotate-btn" class="btn btn--ghost btn--sm">Xoay: Ngang (R)</button>
+                </div>
+                <div id="bs-ship-dock" class="bs-ship-dock"></div>
+              </div>
+
+              <div class="panel-card bs-place-actions-card">
+                <div class="bs-place-btn-row">
+                  <button type="button" id="bs-random-btn" class="btn btn--gold btn--sm">Xếp Ngẫu Nhiên</button>
+                  <button type="button" id="bs-clear-btn" class="btn btn--ghost btn--sm">Xếp Lại</button>
+                </div>
+                <button type="button" id="bs-ready-fire-btn" class="btn btn--primary btn--full" disabled>
+                  Sẵn sàng khai hỏa
+                </button>
+                <p id="bs-place-wait-msg" class="wait-host-msg" hidden>
+                  Đã khóa đội hình — đang chờ đối thủ dàn trận xong...
+                </p>
+                <button type="button" id="bs-place-exit-btn" class="btn btn--ghost btn--sm btn--full">Thoát trận</button>
+              </div>
+            </aside>
+          </div>
+
+          <!-- STAGE 3: PHASE 2 — KHAI HỎA (2 BÀN 10x10) -->
+          <div id="bs-battle-screen" class="bs-battle-layout" hidden>
+            <div class="bs-battle-hud">
+              <div class="bs-hud-status">
+                <div class="turn-banner bs-turn-banner" id="bs-turn-banner" role="status" aria-live="polite">
+                  <span class="turn-indicator bs-turn-dot" id="bs-turn-indicator" aria-hidden="true"></span>
+                  <span id="bs-status-text" class="turn-text">Lượt của bạn — Chọn tọa độ khai hỏa!</span>
+                </div>
+                <span id="bs-combo-pill" class="sticker bs-combo-pill" hidden>COMBO x2!</span>
+              </div>
+
+              <div class="bs-hud-actions">
+                <button type="button" id="bs-rematch-btn" class="btn btn--primary btn--sm" hidden>Chơi ván mới</button>
+                <button type="button" id="bs-surrender-btn" class="btn btn--danger-ghost btn--sm">Đầu hàng</button>
+                <button type="button" id="bs-exit-battle-btn" class="btn btn--ghost btn--sm">Thoát trận</button>
+              </div>
+            </div>
+
+            <!-- Mobile-only quick switcher between Enemy Radar & Own Fleet -->
+            <div class="bs-mobile-tabs" role="tablist" aria-label="Chuyển bảng biển">
+              <button type="button" id="bs-tab-enemy" class="mode-tab is-active" role="tab" aria-selected="true">Radar Địch</button>
+              <button type="button" id="bs-tab-own" class="mode-tab" role="tab" aria-selected="false">Hạm Đội Ta</button>
+            </div>
+
+            <div class="bs-boards-row">
+              <!-- RADAR TẤN CÔNG (BÀN ĐỊCH) -->
+              <div id="bs-enemy-board-card" class="bs-board-card bs-board-card--enemy is-mobile-active">
+                <div class="bs-board-header">
+                  <div class="bs-board-head-copy">
+                    <h2 class="bs-board-title">Radar Tấn Công</h2>
+                    <span id="bs-enemy-name" class="bs-board-sub">Địch</span>
+                  </div>
+                  <span id="bs-enemy-ships-left" class="room-badge">Còn 5/5 tàu</span>
+                </div>
+
+                <div class="bs-grid-shell">
+                  <div class="bs-col-headers" aria-hidden="true">
+                    <span></span><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span><span>I</span><span>J</span>
+                  </div>
+                  <div class="bs-grid-body">
+                    <div class="bs-row-headers" aria-hidden="true">
+                      <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
+                    </div>
+                    <div id="bs-enemy-ocean-wrap" class="bs-ocean-wrap bs-ocean-wrap--radar">
+                      <div id="bs-enemy-ships-layer" class="bs-ships-layer" aria-hidden="true"></div>
+                      <div id="bs-enemy-grid" class="bs-grid bs-grid--enemy" role="grid" aria-label="Radar tấn công địch 10x10"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="bs-enemy-fleet-strip" class="bs-fleet-strip" aria-label="Hạm đội địch"></div>
+              </div>
+
+              <!-- HẠM ĐỘI CỦA BẠN (BÀN TA) -->
+              <div id="bs-own-board-card" class="bs-board-card bs-board-card--own">
+                <div class="bs-board-header">
+                  <div class="bs-board-head-copy">
+                    <h2 class="bs-board-title">Hạm Đội Của Bạn</h2>
+                    <span id="bs-own-name" class="bs-board-sub">Bạn</span>
+                  </div>
+                  <span id="bs-own-ships-left" class="room-badge room-badge--live">Còn 5/5 tàu</span>
+                </div>
+
+                <div class="bs-grid-shell">
+                  <div class="bs-col-headers" aria-hidden="true">
+                    <span></span><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span><span>I</span><span>J</span>
+                  </div>
+                  <div class="bs-grid-body">
+                    <div class="bs-row-headers" aria-hidden="true">
+                      <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
+                    </div>
+                    <div id="bs-own-ocean-wrap" class="bs-ocean-wrap">
+                      <div id="bs-own-ships-layer" class="bs-ships-layer" aria-hidden="true"></div>
+                      <div id="bs-own-grid" class="bs-grid bs-grid--own" role="grid" aria-label="Hạm đội của bạn 10x10"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="bs-own-fleet-strip" class="bs-fleet-strip" aria-label="Hạm đội của bạn"></div>
+              </div>
+            </div>
+
+            <!-- Sunk Ship Dramatic Banner -->
+            <div id="bs-sunk-banner" class="bs-sunk-banner" role="status" aria-live="assertive" hidden></div>
+
+            <!-- End-of-Match Result Overlay -->
+            <div id="bs-result-overlay" class="bs-result-overlay" hidden>
+              <div class="bs-result-card">
+                <h2 id="bs-result-title" class="bs-result-title">Chiến Thắng!</h2>
+                <p id="bs-result-sub" class="bs-result-sub">Bạn đã đánh chìm toàn bộ hạm đội địch!</p>
+                <div id="bs-result-stats" class="bs-result-stats"></div>
+                <p id="bs-result-rematch-status" class="wait-host-msg" hidden></p>
+                <div class="waiting-actions">
+                  <button type="button" id="bs-result-rematch-btn" class="btn btn--primary btn--full">Chơi ván mới</button>
+                  <button type="button" id="bs-result-exit-btn" class="btn btn--ghost btn--full">Thoát trận</button>
+                </div>
               </div>
             </div>
           </div>

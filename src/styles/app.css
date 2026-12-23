@@ -3344,3 +3344,622 @@
     animation: none;
   }
 }
+
+/* =========================================================
+   Bắn Thuyền (Battleship / Hải Chiến 10×10)
+   ========================================================= */
+.game-card-media--battleship {
+  background:
+    radial-gradient(240px 130px at 50% 100%, rgba(14, 165, 233, 0.25), transparent 72%),
+    #e0f2fe;
+}
+
+.bs-pill-btn {
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.bs-pill-btn.is-active {
+  background: var(--mint);
+  box-shadow: var(--shadow-xs);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bs-pill-btn:not(.is-active):hover {
+    background: var(--yellow-soft);
+    transform: translateY(-1px);
+  }
+}
+
+.bs-chip-fleet {
+  background: #e0f2fe;
+  color: #0c4a6e;
+}
+
+.bs-slot--p1 {
+  background: #e0f2fe;
+}
+
+.bs-slot--p2 {
+  background: var(--surface-cream);
+}
+
+/* Phase 1: Placement Layout */
+.bs-place-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  align-items: start;
+}
+
+.bs-place-board-col {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.bs-place-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bs-dock-card {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.bs-ship-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bs-dock-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  color: var(--ink);
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.bs-dock-item.is-selected {
+  background: var(--yellow);
+  box-shadow: var(--shadow-xs);
+  transform: translate(-1px, -1px);
+}
+
+.bs-dock-item.is-placed:not(.is-selected) {
+  background: var(--surface-mint);
+}
+
+.bs-dock-name {
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.bs-dock-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bs-size-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.bs-size-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1.5px solid var(--ink);
+  background: var(--ship-color, #2563eb);
+}
+
+.bs-dock-state {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--fg-muted);
+  min-width: 44px;
+  text-align: right;
+}
+
+.bs-place-actions-card {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.bs-place-btn-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Ocean Board Card & 10x10 Grid */
+.bs-board-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-md);
+  min-width: 0;
+}
+
+.bs-board-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bs-board-head-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bs-board-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.bs-board-sub {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bs-board-sub kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1.5px solid var(--ink);
+  background: var(--surface-soft);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.bs-grid-shell {
+  width: 100%;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bs-col-headers {
+  display: grid;
+  grid-template-columns: 20px repeat(10, minmax(0, 1fr));
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+.bs-grid-body {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 2px;
+  align-items: stretch;
+}
+
+.bs-row-headers {
+  display: grid;
+  grid-template-rows: repeat(10, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+.bs-ocean-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-md);
+  border: var(--border-ink);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 25% 20%, rgba(186, 230, 253, 0.45), transparent 55%),
+    linear-gradient(155deg, #38bdf8 0%, #0284c7 55%, #0369a1 100%);
+  box-shadow: inset 0 2px 10px rgba(12, 74, 110, 0.35);
+}
+
+.bs-ocean-wrap--radar {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.25), transparent 62%),
+    linear-gradient(155deg, #0c4a6e 0%, #075985 55%, #0369a1 100%);
+}
+
+.bs-ocean-wrap.bs-is-shaking {
+  animation: bombShake 250ms ease-out 1;
+}
+
+.bs-ships-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bs-ship-overlay {
+  position: absolute;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: piecePlace 200ms var(--ease-pop) both;
+}
+
+.bs-ship-overlay.is-sunk {
+  filter: drop-shadow(0 0 6px rgba(225, 29, 72, 0.75));
+}
+
+.bs-ship-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.bs-grid {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-rows: repeat(10, minmax(0, 1fr));
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bs-cell {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: default;
+  transition: background-color 110ms ease-out;
+}
+
+.bs-grid--place .bs-cell {
+  cursor: pointer;
+}
+
+.bs-grid--enemy.is-my-turn .bs-cell:not(:disabled) {
+  cursor: crosshair;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bs-grid--enemy.is-my-turn .bs-cell:not(:disabled):hover {
+    background: rgba(255, 210, 63, 0.28);
+    box-shadow: inset 0 0 0 2px var(--yellow);
+  }
+}
+
+/* Placement preview */
+.bs-cell--preview-ok {
+  background: rgba(61, 220, 151, 0.58) !important;
+  box-shadow: inset 0 0 0 2px #059669;
+}
+
+.bs-cell--preview-bad {
+  background: rgba(225, 29, 72, 0.58) !important;
+  box-shadow: inset 0 0 0 2px #9f1239;
+}
+
+/* Shot markers: Miss (water splash), Hit (fiery burst), Sunk */
+.bs-cell--miss::after {
+  content: '';
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  background: rgba(240, 249, 255, 0.9);
+  border: 2px solid #0c4a6e;
+  box-shadow: 0 0 0 3px rgba(186, 230, 253, 0.35);
+  animation: piecePlace 200ms var(--ease-pop) both;
+}
+
+.bs-cell--hit::after,
+.bs-cell--sunk::after {
+  content: '';
+  width: 68%;
+  height: 68%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbeb 0%, #ffd23f 42%, #ff5a1f 75%, #e11d48 100%);
+  border: 2px solid #16213e;
+  box-shadow: 0 0 10px rgba(255, 90, 31, 0.85);
+  animation: piecePlace 220ms var(--ease-pop) both;
+}
+
+.bs-cell--sunk {
+  background: rgba(159, 18, 57, 0.34);
+}
+
+.bs-cell--last {
+  box-shadow: inset 0 0 0 2.5px var(--yellow);
+}
+
+/* Phase 2: Battle Layout */
+.bs-battle-layout {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.bs-battle-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bs-hud-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.bs-turn-banner {
+  flex: 1;
+  min-height: 44px;
+  padding: 6px 12px 6px 8px;
+}
+
+.bs-turn-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+
+.bs-turn-dot--enemy {
+  background: var(--orange);
+}
+
+.bs-turn-dot--win {
+  background: var(--yellow);
+}
+
+.bs-combo-pill {
+  background: var(--orange);
+  color: var(--ink);
+  animation: pulseUrgent 420ms ease-in-out infinite alternate;
+}
+
+.bs-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bs-mobile-tabs {
+  display: flex;
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-xs);
+}
+
+.bs-boards-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+}
+
+.bs-fleet-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bs-fleet-chip {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--ink);
+  background: #e0f2fe;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.bs-fleet-chip.is-sunk {
+  background: var(--danger-soft);
+  color: #9f1239;
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+/* Sunk Banner */
+.bs-sunk-banner {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  padding: 10px 22px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink);
+  background: var(--yellow);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+  animation: toastIn 220ms var(--ease-pop) both;
+}
+
+.bs-sunk-banner--enemy {
+  background: var(--danger);
+  color: var(--surface-white);
+}
+
+/* End-of-Match Result Overlay */
+.bs-result-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: rgba(22, 33, 62, 0.58);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+}
+
+.bs-result-card {
+  width: min(100%, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  border-radius: var(--radius-xl);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  animation: piecePlace 240ms var(--ease-pop) both;
+}
+
+.bs-result-title {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: var(--danger);
+}
+
+.bs-result-title.is-win {
+  color: var(--win-ink);
+}
+
+.bs-result-sub {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+.bs-result-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bs-stat-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: var(--radius-md);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+}
+
+.bs-stat-box span {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.bs-stat-box strong {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+/* Mobile (< 900px): show 1 board at a time via tabs so 10x10 cells are large & 0px overflow */
+@media (max-width: 899px) {
+  .bs-board-card--enemy:not(.is-mobile-active),
+  .bs-board-card--own:not(.is-mobile-active) {
+    display: none;
+  }
+
+  .bs-hud-actions .btn--sm {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+}
+
+/* Desktop (>= 900px): Dual side-by-side 10x10 boards, ZERO vertical scroll at 1280x680 & 1440x900 */
+@media (min-width: 900px) {
+  .bs-place-layout {
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 18px;
+    align-items: center;
+  }
+
+  .bs-board-card--place {
+    max-width: min(100%, calc(100dvh - 108px), 540px);
+  }
+
+  .bs-mobile-tabs {
+    display: none;
+  }
+
+  .bs-boards-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: center;
+  }
+
+  .bs-board-card--enemy .bs-grid-shell,
+  .bs-board-card--own .bs-grid-shell {
+    max-width: min(100%, calc(100dvh - 235px), 440px);
+  }
+}
