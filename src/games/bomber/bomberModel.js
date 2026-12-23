@@ -24,8 +24,9 @@ import {
   pickWeightedPowerupType,
 } from './bomberConstants.js';
 
-const PLAYER_HALF = 0.33;
-const CORNER_SLIDE_TOLERANCE = 0.38;
+const PLAYER_HALF = 0.45;
+const CORNER_SLIDE_TOLERANCE = 0.46;
+const LANE_SNAP_EPS = 0.015;
 const DIRS = [
   { dx: 1, dy: 0, axis: 'h' },
   { dx: -1, dy: 0, axis: 'h' },
@@ -377,12 +378,7 @@ export class BomberModel {
 
       const { dx, dy } = inp;
       if (dx !== 0 || dy !== 0) {
-        if (Math.abs(dx) >= Math.abs(dy) && dx !== 0) {
-          p.dir = dx > 0 ? 'right' : 'left';
-        } else if (dy !== 0) {
-          p.dir = dy > 0 ? 'down' : 'up';
-        }
-        this._movePlayer(p, dx, dy, dtSec, events);
+        this._movePlayer(p, dx, dy, dtSec, events, true);
       }
     }
 
@@ -600,69 +596,156 @@ export class BomberModel {
     return true;
   }
 
-  _movePlayer(player, dx, dy, dtSec, events) {
-    const dist = player.speed * dtSec;
+  /**
+   * Local client-side prediction for Online Guests using exact Host movement physics.
+   * Mutates only `player.x`, `player.y`, `player.dir` (no timers, bombs, or eliminations).
+   */
+  predictPlayerMove(playerId, { dx = 0, dy = 0 } = {}, rawDtMs = 16) {
+    if (this.status !== 'playing') return null;
+    const player = this.players.find((p) => p.id === String(playerId));
+    if (!player || !player.alive) return null;
+
+    const dtMs = clamp(Number(rawDtMs) || 0, 0, 100);
+    const cdx = clamp(Math.round(dx), -1, 1);
+    const cdy = clamp(Math.round(dy), -1, 1);
+    if (dtMs > 0 && (cdx !== 0 || cdy !== 0)) {
+      this._movePlayer(player, cdx, cdy, dtMs / 1000, null, false);
+    }
+
+    return { x: player.x, y: player.y, dir: player.dir };
+  }
+
+  _pickCardinalAxis(player, dx, dy) {
+    if (dx !== 0 && dy === 0) return { mx: dx, my: 0 };
+    if (dy !== 0 && dx === 0) return { mx: 0, my: dy };
+
+    const curX = Math.round(player.x);
+    const curY = Math.round(player.y);
+    const xOpen = !this._isTileBlockedForPlayer(curX + dx, curY, player.id);
+    const yOpen = !this._isTileBlockedForPlayer(curX, curY + dy, player.id);
+
+    if (xOpen && !yOpen) return { mx: dx, my: 0 };
+    if (yOpen && !xOpen) return { mx: 0, my: dy };
+
+    // Both open or both blocked: prefer axis closer to lane center or current facing
+    const offY = Math.abs(player.y - curY);
+    const offX = Math.abs(player.x - curX);
+    if (offY < offX - 0.02) return { mx: dx, my: 0 };
+    if (offX < offY - 0.02) return { mx: 0, my: dy };
+    if (player.dir === 'up' || player.dir === 'down') return { mx: 0, my: dy };
+    return { mx: dx, my: 0 };
+  }
+
+  _movePlayer(player, rawDx, rawDy, dtSec, events = null, allowKick = true) {
+    const { mx: dx, my: dy } = this._pickCardinalAxis(player, rawDx, rawDy);
+    if (dx === 0 && dy === 0) return;
 
     if (dx !== 0) {
-      const targetX = player.x + dx * dist;
-      if (this._canOccupy(targetX, player.y, player.id)) {
-        player.x = targetX;
-      } else {
-        this._tryKickBomb(player, dx, 0, events);
-        const snapY = Math.round(player.y);
-        const diffY = snapY - player.y;
-        const aheadX = Math.round(player.x) + dx;
-        if (
-          Math.abs(diffY) > 0.01 &&
-          Math.abs(diffY) <= CORNER_SLIDE_TOLERANCE &&
-          !this._isTileBlockedForPlayer(aheadX, snapY, player.id)
-        ) {
-          const nudge = Math.sign(diffY) * Math.min(Math.abs(diffY), dist * 1.15);
-          if (this._canOccupy(player.x, player.y + nudge, player.id)) {
-            player.y += nudge;
-          }
+      player.dir = dx > 0 ? 'right' : 'left';
+    } else {
+      player.dir = dy > 0 ? 'down' : 'up';
+    }
+
+    const dist = player.speed * dtSec;
+    const curTileX = Math.round(player.x);
+    const curTileY = Math.round(player.y);
+
+    if (dx !== 0) {
+      const aheadBlocked = this._isTileBlockedForPlayer(curTileX + dx, curTileY, player.id);
+      const movingTowardCenter = (dx > 0 && player.x < curTileX - 0.001) || (dx < 0 && player.x > curTileX + 0.001);
+
+      if (!aheadBlocked || movingTowardCenter) {
+        // Auto-center Y smoothly onto integer row
+        const diffY = curTileY - player.y;
+        if (Math.abs(diffY) <= LANE_SNAP_EPS) {
+          player.y = curTileY;
         } else {
-          const curTileX = Math.round(player.x);
-          const edgeX = dx > 0
-            ? curTileX + 0.5 - PLAYER_HALF - 0.001
-            : curTileX - 0.5 + PLAYER_HALF + 0.001;
-          if ((dx > 0 && edgeX > player.x) || (dx < 0 && edgeX < player.x)) {
-            if (this._canOccupy(edgeX, player.y, player.id)) {
-              player.x = edgeX;
-            }
+          const nudge = Math.sign(diffY) * Math.min(Math.abs(diffY), dist * 1.25);
+          player.y += nudge;
+        }
+
+        let nextX = player.x + dx * dist;
+        if (aheadBlocked) {
+          // Stop flush at exact integer tile center — never encroach into wall block
+          nextX = dx > 0 ? Math.min(nextX, curTileX) : Math.max(nextX, curTileX);
+        }
+
+        // Prevent clipping adjacent wall corner while still sliding into lane center
+        if (Math.abs(player.y - curTileY) <= 0.08 || this._canOccupy(nextX, player.y, player.id)) {
+          player.x = nextX;
+        } else {
+          const clampedX = dx > 0 ? Math.min(nextX, curTileX) : Math.max(nextX, curTileX);
+          if (this._canOccupy(clampedX, player.y, player.id)) {
+            player.x = clampedX;
           }
         }
+      } else {
+        // Directly facing a blocked tile at (curTileX + dx, curTileY)
+        if (allowKick && events) {
+          this._tryKickBomb(player, dx, 0, events);
+        }
+
+        // Corner-assist: check if an adjacent open corridor is within tolerance
+        const altY = player.y < curTileY ? curTileY - 1 : curTileY + 1;
+        const distToAlt = Math.abs(player.y - altY);
+        if (
+          distToAlt <= 0.5 + CORNER_SLIDE_TOLERANCE &&
+          !this._isTileBlockedForPlayer(curTileX, altY, player.id) &&
+          !this._isTileBlockedForPlayer(curTileX + dx, altY, player.id)
+        ) {
+          const nudge = Math.sign(altY - player.y) * Math.min(distToAlt, dist * 1.2);
+          player.y += nudge;
+        } else {
+          // Snap flush to tile center so player never encroaches into wall
+          player.x = curTileX;
+        }
       }
+      return;
     }
 
     if (dy !== 0) {
-      const targetY = player.y + dy * dist;
-      if (this._canOccupy(player.x, targetY, player.id)) {
-        player.y = targetY;
-      } else {
-        this._tryKickBomb(player, 0, dy, events);
-        const snapX = Math.round(player.x);
-        const diffX = snapX - player.x;
-        const aheadY = Math.round(player.y) + dy;
-        if (
-          Math.abs(diffX) > 0.01 &&
-          Math.abs(diffX) <= CORNER_SLIDE_TOLERANCE &&
-          !this._isTileBlockedForPlayer(snapX, aheadY, player.id)
-        ) {
-          const nudge = Math.sign(diffX) * Math.min(Math.abs(diffX), dist * 1.15);
-          if (this._canOccupy(player.x + nudge, player.y, player.id)) {
-            player.x += nudge;
-          }
+      const aheadBlocked = this._isTileBlockedForPlayer(curTileX, curTileY + dy, player.id);
+      const movingTowardCenter = (dy > 0 && player.y < curTileY - 0.001) || (dy < 0 && player.y > curTileY + 0.001);
+
+      if (!aheadBlocked || movingTowardCenter) {
+        // Auto-center X smoothly onto integer column
+        const diffX = curTileX - player.x;
+        if (Math.abs(diffX) <= LANE_SNAP_EPS) {
+          player.x = curTileX;
         } else {
-          const curTileY = Math.round(player.y);
-          const edgeY = dy > 0
-            ? curTileY + 0.5 - PLAYER_HALF - 0.001
-            : curTileY - 0.5 + PLAYER_HALF + 0.001;
-          if ((dy > 0 && edgeY > player.y) || (dy < 0 && edgeY < player.y)) {
-            if (this._canOccupy(player.x, edgeY, player.id)) {
-              player.y = edgeY;
-            }
+          const nudge = Math.sign(diffX) * Math.min(Math.abs(diffX), dist * 1.25);
+          player.x += nudge;
+        }
+
+        let nextY = player.y + dy * dist;
+        if (aheadBlocked) {
+          nextY = dy > 0 ? Math.min(nextY, curTileY) : Math.max(nextY, curTileY);
+        }
+
+        if (Math.abs(player.x - curTileX) <= 0.08 || this._canOccupy(player.x, nextY, player.id)) {
+          player.y = nextY;
+        } else {
+          const clampedY = dy > 0 ? Math.min(nextY, curTileY) : Math.max(nextY, curTileY);
+          if (this._canOccupy(player.x, clampedY, player.id)) {
+            player.y = clampedY;
           }
+        }
+      } else {
+        if (allowKick && events) {
+          this._tryKickBomb(player, 0, dy, events);
+        }
+
+        const altX = player.x < curTileX ? curTileX - 1 : curTileX + 1;
+        const distToAlt = Math.abs(player.x - altX);
+        if (
+          distToAlt <= 0.5 + CORNER_SLIDE_TOLERANCE &&
+          !this._isTileBlockedForPlayer(altX, curTileY, player.id) &&
+          !this._isTileBlockedForPlayer(altX, curTileY + dy, player.id)
+        ) {
+          const nudge = Math.sign(altX - player.x) * Math.min(distToAlt, dist * 1.2);
+          player.x += nudge;
+        } else {
+          player.y = curTileY;
         }
       }
     }
@@ -1099,14 +1182,21 @@ export class BomberModel {
     }
 
     try {
-      this.bombs = JSON.parse(snapshot.bombsJson || '[]').map((b) => ({
-        ...b,
-        vx: Number(b.vx) || 0,
-        vy: Number(b.vy) || 0,
-        pierce: Boolean(b.pierce),
-        placedAt: b.placedAt || 0,
-        passableBy: [],
-      }));
+      this.bombs = JSON.parse(snapshot.bombsJson || '[]').map((b) => {
+        const bx = Math.round(Number(b.x) || 0);
+        const by = Math.round(Number(b.y) || 0);
+        const passableBy = this.players
+          .filter((p) => p.alive && overlapsTile(p.x, p.y, bx, by))
+          .map((p) => p.id);
+        return {
+          ...b,
+          vx: Number(b.vx) || 0,
+          vy: Number(b.vy) || 0,
+          pierce: Boolean(b.pierce),
+          placedAt: b.placedAt || 0,
+          passableBy,
+        };
+      });
     } catch {
       this.bombs = [];
     }

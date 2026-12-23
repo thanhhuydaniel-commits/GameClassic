@@ -38,6 +38,10 @@ export class BomberRoomService {
     this.myColor = null;
     this.unsubscribers = [];
     this.disconnectRefs = [];
+    this._stateWriteInFlight = false;
+    this._pendingStateSnapshot = null;
+    this._inputWriteInFlight = false;
+    this._pendingInput = null;
   }
 
   isAvailable() {
@@ -279,33 +283,67 @@ export class BomberRoomService {
     await update(ref(db), updates);
   }
 
-  async sendInput({ dx = 0, dy = 0, bombSeq = 0 }) {
-    if (!this.activeRoomCode || !this.myUid) return;
-    const db = this._requireDb();
+  sendInput({ dx = 0, dy = 0, bombSeq = 0 } = {}) {
+    if (!this.activeRoomCode || !this.myUid) return Promise.resolve();
+    const clampedDx = Math.max(-1, Math.min(1, Math.round(dx)));
+    const clampedDy = Math.max(-1, Math.min(1, Math.round(dy)));
+    const cleanSeq = Math.max(0, Math.floor(bombSeq));
+    const prevSeq = this._pendingInput ? this._pendingInput.bombSeq : 0;
+    this._pendingInput = {
+      dx: clampedDx,
+      dy: clampedDy,
+      bombSeq: Math.max(prevSeq, cleanSeq),
+    };
+    if (this._inputWriteInFlight) return Promise.resolve();
+    return this._flushInputQueue();
+  }
+
+  async _flushInputQueue() {
+    this._inputWriteInFlight = true;
     try {
-      await set(ref(db, `${ROOT_PATH}/${this.activeRoomCode}/inputs/${this.myUid}`), {
-        dx: Math.max(-1, Math.min(1, Math.round(dx))),
-        dy: Math.max(-1, Math.min(1, Math.round(dy))),
-        bombSeq: Math.max(0, Math.floor(bombSeq)),
-        ts: Date.now(),
-      });
+      while (this._pendingInput && this.activeRoomCode && this.myUid) {
+        const nextInp = this._pendingInput;
+        this._pendingInput = null;
+        const db = this._requireDb();
+        await set(ref(db, `${ROOT_PATH}/${this.activeRoomCode}/inputs/${this.myUid}`), {
+          dx: nextInp.dx,
+          dy: nextInp.dy,
+          bombSeq: nextInp.bombSeq,
+          ts: Date.now(),
+        });
+      }
     } catch {
       // Ignore transient network errors
+    } finally {
+      this._inputWriteInFlight = false;
     }
   }
 
-  async publishState(snapshot) {
-    if (!this.activeRoomCode || !this.isHost || !snapshot) return;
-    const db = this._requireDb();
-    const base = `${ROOT_PATH}/${this.activeRoomCode}`;
+  publishState(snapshot) {
+    if (!this.activeRoomCode || !this.isHost || !snapshot) return Promise.resolve();
+    this._pendingStateSnapshot = snapshot;
+    if (this._stateWriteInFlight) return Promise.resolve();
+    return this._flushStateQueue();
+  }
+
+  async _flushStateQueue() {
+    this._stateWriteInFlight = true;
     try {
-      await update(ref(db), {
-        [`${base}/state`]: snapshot,
-        [`${base}/status`]: snapshot.status,
-        [`${base}/currentSet`]: snapshot.currentSet,
-      });
+      while (this._pendingStateSnapshot && this.activeRoomCode && this.isHost) {
+        const nextSnap = this._pendingStateSnapshot;
+        this._pendingStateSnapshot = null;
+        const db = this._requireDb();
+        const base = `${ROOT_PATH}/${this.activeRoomCode}`;
+        await update(ref(db), {
+          [`${base}/state`]: nextSnap,
+          [`${base}/status`]: nextSnap.status,
+          [`${base}/currentSet`]: nextSnap.currentSet,
+        });
+      }
     } catch {
       // Ignore transient sync errors
+    } finally {
+      this._stateWriteInFlight = false;
     }
   }
 
@@ -387,6 +425,8 @@ export class BomberRoomService {
 
   async leaveRoom() {
     this._clearListeners();
+    this._pendingStateSnapshot = null;
+    this._pendingInput = null;
     for (const dRef of this.disconnectRefs) {
       try {
         await dRef.cancel();
