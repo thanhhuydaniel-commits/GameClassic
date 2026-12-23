@@ -1,4 +1,4 @@
-import { BOT_FUN_NAMES, PLAYER_COLORS } from './bomberConstants.js';
+import { BOT_FUN_NAMES, MAP_THEMES, PLAYER_COLORS, POWERUP_META, TILE_TYPES } from './bomberConstants.js';
 import { BomberModel } from './bomberModel.js';
 import { chooseBomberInput, resetBomberAiMemory } from './bomberAi.js';
 import { BomberView } from './bomberView.js';
@@ -21,7 +21,8 @@ const KEY_TO_DIR = {
 };
 
 /**
- * BomberController — Coordinates 2–4 player Boom Arena (Bot & Online Host-Authoritative modes).
+ * BomberController — Coordinates 2–4 player Boom Arena v2 (5 rotating maps, 6 powerups,
+ * Bot & Online Host-Authoritative modes, 60fps Game Feel).
  */
 export class BomberController {
   constructor({ onToast }) {
@@ -35,6 +36,7 @@ export class BomberController {
     this.selectedColor = PLAYER_COLORS[0].id;
     this.duration = 90;
     this.totalSets = 3;
+    this.mapMode = 'random'; // 'random' | 'meadow' | 'desert' | 'glacier' | 'volcano' | 'jungle'
     this.botCount = 3; // 1 human + 3 bots = 4 players default
     this.botDifficulty = 'medium';
 
@@ -55,7 +57,7 @@ export class BomberController {
     this.lastSentInputSig = '';
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
-    this.lastSyncedRound = 0;
+    this._prevGuestSnapshotMeta = null;
 
     this._loadSavedNickname();
     this._bindEvents();
@@ -101,9 +103,7 @@ export class BomberController {
         sound.playUiTap();
         this.duration = Number(btn.dataset.duration);
         this._syncSetupUI();
-        if (this.mode === 'online' && this.roomService.isHost) {
-          this.roomService.updateConfig({ duration: this.duration, totalSets: this.totalSets });
-        }
+        this._syncHostConfig();
       });
     });
 
@@ -112,9 +112,16 @@ export class BomberController {
         sound.playUiTap();
         this.totalSets = Number(btn.dataset.sets);
         this._syncSetupUI();
-        if (this.mode === 'online' && this.roomService.isHost) {
-          this.roomService.updateConfig({ duration: this.duration, totalSets: this.totalSets });
-        }
+        this._syncHostConfig();
+      });
+    });
+
+    this.view.mapBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playUiTap();
+        this.mapMode = btn.dataset.map || 'random';
+        this._syncSetupUI();
+        this._syncHostConfig();
       });
     });
 
@@ -219,6 +226,16 @@ export class BomberController {
     });
   }
 
+  _syncHostConfig() {
+    if (this.mode === 'online' && this.roomService.isHost) {
+      this.roomService.updateConfig({
+        duration: this.duration,
+        totalSets: this.totalSets,
+        mapMode: this.mapMode,
+      });
+    }
+  }
+
   _isPlayActive() {
     return this.screen === 'play' && this.view.rootEl && !this.view.rootEl.hidden;
   }
@@ -312,6 +329,7 @@ export class BomberController {
       totalSets: this.totalSets,
       botCount: this.botCount,
       botDifficulty: this.botDifficulty,
+      mapMode: this.mapMode,
     });
     if (!this.roomService.activeRoomCode) {
       this.view.updateColorPalette(this.selectedColor, new Set());
@@ -337,6 +355,7 @@ export class BomberController {
   _startBotMatch() {
     this._stopLoop();
     resetBomberAiMemory();
+    this.view.clearEffects();
 
     const rawName = this.view.nicknameInput.value;
     this._saveNickname(rawName);
@@ -356,7 +375,9 @@ export class BomberController {
     ];
 
     for (let i = 0; i < this.botCount; i += 1) {
-      const botColor = availableColors[i % availableColors.length]?.id || PLAYER_COLORS[(i + 1) % PLAYER_COLORS.length].id;
+      const botColor =
+        availableColors[i % availableColors.length]?.id ||
+        PLAYER_COLORS[(i + 1) % PLAYER_COLORS.length].id;
       players.push({
         id: `bot_${i + 1}`,
         name: shuffledNames[i % shuffledNames.length] || `Bot ${i + 1}`,
@@ -370,6 +391,7 @@ export class BomberController {
       players,
       duration: this.duration,
       totalSets: this.totalSets,
+      mapMode: this.mapMode,
     });
 
     this.screen = 'play';
@@ -391,6 +413,8 @@ export class BomberController {
 
       const dtMs = Math.min(50, Math.max(0, nowMs - this.lastFrameTime));
       this.lastFrameTime = nowMs;
+
+      this.view.updateEffects(dtMs);
 
       if (this.mode === 'bot') {
         this._stepBotFrame(dtMs, nowMs);
@@ -417,7 +441,12 @@ export class BomberController {
     if (preState.status === 'playing') {
       preState.players.forEach((p) => {
         if (p.isBot && p.alive) {
-          const aiInput = chooseBomberInput(this.model, p.id, p.botDifficulty || this.botDifficulty, nowMs);
+          const aiInput = chooseBomberInput(
+            this.model,
+            p.id,
+            p.botDifficulty || this.botDifficulty,
+            nowMs
+          );
           this.model.setPlayerInput(p.id, aiInput);
         }
       });
@@ -441,7 +470,6 @@ export class BomberController {
     this.pendingPlaceBomb = false;
 
     if (this.roomService.isHost) {
-      // Host authoritative simulation
       if (myUid) {
         this.model.setPlayerInput(myUid, { dx: dir.dx, dy: dir.dy, placeBomb });
       }
@@ -483,16 +511,17 @@ export class BomberController {
         this._showResultScreen();
       }
     } else {
-      // Guest pushes input to Firebase and renders synced snapshot
       const sig = `${dir.dx},${dir.dy},${this.localBombSeq}`;
       if (sig !== this.lastSentInputSig && nowMs - this.lastInputPushAt >= INPUT_PUSH_MIN_MS) {
         this.lastSentInputSig = sig;
         this.lastInputPushAt = nowMs;
-        this.roomService.sendInput({
-          dx: dir.dx,
-          dy: dir.dy,
-          bombSeq: this.localBombSeq,
-        }).catch(() => {});
+        this.roomService
+          .sendInput({
+            dx: dir.dx,
+            dy: dir.dy,
+            bombSeq: this.localBombSeq,
+          })
+          .catch(() => {});
       }
 
       const state = this.model.getState();
@@ -508,15 +537,86 @@ export class BomberController {
     events.forEach((ev) => {
       if (ev.type === 'bomb_placed') {
         sound.playMove('X');
+      } else if (ev.type === 'brick_break') {
+        this.view.spawnBrickDebris(ev.x, ev.y, ev.mapId);
       } else if (ev.type === 'explode') {
         sound.playBombHit();
         this.view.triggerShake();
+        this.view.spawnShockwave(ev.x, ev.y, Boolean(ev.pierce));
       } else if (ev.type === 'pickup') {
         sound.playTargetHit(3);
+        const meta = POWERUP_META?.[ev.powerupType || ev.itemType];
+        this.view.spawnFloatingText(
+          ev.x,
+          ev.y,
+          meta?.short || '+VẬT PHẨM',
+          meta?.hex || '#ffd23f'
+        );
+      } else if (ev.type === 'shield_break') {
+        sound.playTargetHit(1);
+        this.view.spawnShieldBurst(ev.x, ev.y);
+        this.view.spawnFloatingText(ev.x, ev.y, 'VỠ KHIÊN!', '#38bdf8');
+      } else if (ev.type === 'bomb_kicked') {
+        sound.playMove('O');
+        this.view.spawnFloatingText(ev.x, ev.y, 'ĐÁ BOM!', '#d8b4fe');
       } else if (ev.type === 'kill') {
         sound.playTargetHit(2);
       } else if (ev.type === 'round_end' || ev.type === 'match_end') {
         sound.playWin();
+      }
+    });
+  }
+
+  _emitGuestVisualDiffs(prevState, nextState) {
+    if (!prevState || !nextState || prevState.currentSet !== nextState.currentSet) {
+      this.view.clearEffects();
+      return;
+    }
+
+    // Detect broken soft bricks
+    if (prevState.grid && nextState.grid) {
+      for (let y = 0; y < prevState.grid.length; y += 1) {
+        for (let x = 0; x < prevState.grid[y].length; x += 1) {
+          if (
+            prevState.grid[y][x] === TILE_TYPES.SOFT &&
+            nextState.grid[y][x] === TILE_TYPES.EMPTY
+          ) {
+            this.view.spawnBrickDebris(x, y, nextState.mapId);
+          }
+        }
+      }
+    }
+
+    // Detect new explosions
+    const prevExpCount = prevState.explosions?.length || 0;
+    const nextExpCount = nextState.explosions?.length || 0;
+    if (nextExpCount > prevExpCount && nextState.explosions?.length) {
+      const center = nextState.explosions.find((e) => e.kind === 'center') || nextState.explosions[0];
+      sound.playBombHit();
+      this.view.triggerShake();
+      this.view.spawnShockwave(center.x, center.y, Boolean(center.pierce));
+    }
+
+    // Detect shield breaks & new skills on players
+    const prevById = new Map((prevState.players || []).map((p) => [p.id, p]));
+    (nextState.players || []).forEach((p) => {
+      const prev = prevById.get(p.id);
+      if (!prev) return;
+      if (prev.hasShield && !p.hasShield && p.alive) {
+        sound.playTargetHit(1);
+        this.view.spawnShieldBurst(p.x, p.y);
+        this.view.spawnFloatingText(p.x, p.y, 'VỠ KHIÊN!', '#38bdf8');
+      } else if (!prev.hasShield && p.hasShield) {
+        sound.playTargetHit(3);
+        this.view.spawnFloatingText(p.x, p.y, '+KHIÊN!', '#38bdf8');
+      } else if (!prev.canKick && p.canKick) {
+        sound.playTargetHit(3);
+        this.view.spawnFloatingText(p.x, p.y, 'ĐÁ BOM!', '#d8b4fe');
+      } else if (!prev.hasPierce && p.hasPierce) {
+        sound.playTargetHit(3);
+        this.view.spawnFloatingText(p.x, p.y, 'XUYÊN PHÁ!', '#fda4af');
+      } else if (p.maxBombs > prev.maxBombs || p.range > prev.range || p.speed > prev.speed) {
+        sound.playTargetHit(3);
       }
     });
   }
@@ -528,9 +628,15 @@ export class BomberController {
 
     if (state.status === 'intermission') {
       const winner = state.players.find((p) => p.id === state.roundWinnerId);
-      const title = winner ? `${winner.name} thắng Hiệp ${state.currentSet}!` : `Hiệp ${state.currentSet} hòa!`;
+      const mapLabel = state.mapName || MAP_THEMES?.[state.mapId]?.name || '';
+      const title = winner
+        ? `${winner.name} thắng Hiệp ${state.currentSet}!`
+        : `Hiệp ${state.currentSet} hòa!`;
       const sec = Math.max(1, Math.ceil((state.intermissionRemainingMs || 0) / 1000));
-      this.view.showArenaOverlay(title, `Hiệp tiếp theo sau ${sec}s...`);
+      const sub = mapLabel
+        ? `Bản đồ: ${mapLabel} · Hiệp tiếp theo sau ${sec}s...`
+        : `Hiệp tiếp theo sau ${sec}s...`;
+      this.view.showArenaOverlay(title, sub);
     } else {
       this.view.showArenaOverlay('');
     }
@@ -590,6 +696,7 @@ export class BomberController {
         colorId: this.selectedColor,
         duration: this.duration,
         totalSets: this.totalSets,
+        mapMode: this.mapMode,
       });
       this.selectedColor = res.colorId;
       this._enterOnlineRoom(res.roomCode);
@@ -634,6 +741,7 @@ export class BomberController {
     this.rematchTriggered = false;
     this.localBombSeq = 0;
     this.lastSentInputSig = '';
+    this._prevGuestSnapshotMeta = null;
 
     const url = new URL(window.location.href);
     url.searchParams.set('game', 'bomber');
@@ -649,7 +757,17 @@ export class BomberController {
       },
       onStateUpdate: (snapshot) => {
         if (!snapshot || this.roomService.isHost) return;
+        const prevState = this._prevGuestSnapshotMeta;
         this.model.applySnapshot(snapshot);
+        const nextState = this.model.getState();
+        this._emitGuestVisualDiffs(prevState, nextState);
+        this._prevGuestSnapshotMeta = {
+          currentSet: nextState.currentSet,
+          mapId: nextState.mapId,
+          grid: nextState.grid.map((row) => [...row]),
+          explosions: [...(nextState.explosions || [])],
+          players: (nextState.players || []).map((p) => ({ ...p })),
+        };
         if (snapshot.status === 'finished' && this.screen === 'play') {
           this._showResultScreen();
         }
@@ -664,7 +782,7 @@ export class BomberController {
   _handleOnlineRoomUpdate(data) {
     this.onlineRoomData = data;
     const players = data.players || {};
-    const config = data.config || { duration: 90, totalSets: 3 };
+    const config = data.config || { duration: 90, totalSets: 3, mapMode: 'random' };
     const status = data.status || 'waiting';
 
     if (status === 'waiting') {
@@ -692,6 +810,8 @@ export class BomberController {
         this.lastOnlineMatchSeq = matchSeq;
         this.rematchTriggered = false;
         this.lastAppliedBombSeq.clear();
+        this._prevGuestSnapshotMeta = null;
+        this.view.clearEffects();
         if (data.state && !this.roomService.isHost) {
           this.model.applySnapshot(data.state);
         }
@@ -721,7 +841,6 @@ export class BomberController {
         });
       }
 
-      // Host triggers unanimous N/N rematch
       const playerEntries = Object.entries(players);
       const allVoted = playerEntries.length >= 2 && playerEntries.every(([, p]) => Boolean(p.rematch));
       if (allVoted && this.roomService.isHost && !this.rematchTriggered) {
@@ -763,11 +882,17 @@ export class BomberController {
       return;
     }
 
-    const cfg = this.onlineRoomData.config || { duration: this.duration, totalSets: this.totalSets };
+    const cfg = this.onlineRoomData.config || {
+      duration: this.duration,
+      totalSets: this.totalSets,
+      mapMode: this.mapMode,
+    };
+    this.view.clearEffects();
     this.model.initMatch({
       players: playerList,
       duration: cfg.duration || 90,
       totalSets: cfg.totalSets || 3,
+      mapMode: cfg.mapMode || 'random',
     });
     this.lastAppliedBombSeq.clear();
     const initialSnapshot = this.model.exportSnapshot();
@@ -812,6 +937,7 @@ export class BomberController {
     this.lastAppliedBombSeq.clear();
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
+    this._prevGuestSnapshotMeta = null;
 
     const url = new URL(window.location.href);
     let urlChanged = false;

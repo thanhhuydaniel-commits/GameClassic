@@ -1234,6 +1234,18 @@
                     </div>
                   </div>
                 </div>
+
+                <div class="field-group" role="group" aria-label="Chọn bản đồ">
+                  <span class="field-label">Bản đồ đấu trường</span>
+                  <div class="bomber-map-grid">
+                    <button type="button" class="bomber-pill-btn bomber-map-btn is-active" data-map="random" aria-pressed="true">Ngẫu nhiên mỗi hiệp</button>
+                    <button type="button" class="bomber-pill-btn bomber-map-btn" data-map="meadow" aria-pressed="false">Cỏ Xanh</button>
+                    <button type="button" class="bomber-pill-btn bomber-map-btn" data-map="desert" aria-pressed="false">Sa Mạc</button>
+                    <button type="button" class="bomber-pill-btn bomber-map-btn" data-map="glacier" aria-pressed="false">Băng Giá</button>
+                    <button type="button" class="bomber-pill-btn bomber-map-btn" data-map="volcano" aria-pressed="false">Nham Thạch</button>
+                    <button type="button" class="bomber-pill-btn bomber-map-btn" data-map="jungle" aria-pressed="false">Rừng Đền</button>
+                  </div>
+                </div>
               </div>
 
               <!-- BOT OPTIONS -->
@@ -1257,11 +1269,13 @@
                   </div>
                 </div>
 
-                <div class="target-legend" aria-label="Vật phẩm hỗ trợ">
+                <div class="target-legend" aria-label="Vật phẩm & kỹ năng hỗ trợ">
                   <span class="legend-chip bomber-chip--bomb">+1 Bom</span>
                   <span class="legend-chip bomber-chip--range">+Tầm nổ</span>
                   <span class="legend-chip bomber-chip--speed">+Tốc độ</span>
-                  <span class="legend-chip legend-chip--bomb">20s cuối: Bo thu hẹp</span>
+                  <span class="legend-chip bomber-chip--shield">Khiên</span>
+                  <span class="legend-chip bomber-chip--kick">Đá Bom</span>
+                  <span class="legend-chip bomber-chip--pierce">Xuyên Gạch</span>
                 </div>
 
                 <button type="button" id="bomber-start-bot-btn" class="btn btn--primary btn--lg btn--full">
@@ -1339,12 +1353,16 @@
               <div class="bomber-hud-bar">
                 <div class="bomber-hud-left">
                   <span id="bomber-set-badge" class="sticker sticker--yellow">Hiệp 1/3</span>
+                  <span id="bomber-map-badge" class="sticker bomber-map-badge">Cỏ Xanh Cổ Điển</span>
                   <span id="bomber-sudden-badge" class="sticker bomber-sudden-pill" hidden>SUDDEN DEATH!</span>
                 </div>
-                <div class="bomber-my-stats" id="bomber-my-stats" aria-label="Chỉ số hiện tại của bạn">
-                  <span class="bomber-stat-pill" title="Số bom tối đa">Bom: <strong id="bomber-stat-bombs">1</strong></span>
-                  <span class="bomber-stat-pill" title="Tầm nổ">Tầm: <strong id="bomber-stat-range">2</strong></span>
-                  <span class="bomber-stat-pill" title="Tốc độ">Tốc: <strong id="bomber-stat-speed">1</strong></span>
+                <div class="bomber-my-stats" id="bomber-my-stats" aria-label="Chỉ số và kỹ năng của bạn">
+                  <span class="bomber-stat-pill" title="Số bom tối đa">Bom <strong id="bomber-stat-bombs">1</strong></span>
+                  <span class="bomber-stat-pill" title="Tầm nổ">Tầm <strong id="bomber-stat-range">2</strong></span>
+                  <span class="bomber-stat-pill" title="Tốc độ">Tốc <strong id="bomber-stat-speed">1</strong></span>
+                  <span id="bomber-skill-shield" class="bomber-skill-pill bomber-skill-pill--shield" title="Khiên Năng Lượng (chặn 1 lần nổ)">Khiên</span>
+                  <span id="bomber-skill-kick" class="bomber-skill-pill bomber-skill-pill--kick" title="Đá Bom (chạy đụng bom để đá trượt)">Đá</span>
+                  <span id="bomber-skill-pierce" class="bomber-skill-pill bomber-skill-pill--pierce" title="Bom Xuyên Gạch (xuyên thẳng gạch mềm)">Xuyên</span>
                 </div>
                 <span id="bomber-timer" class="shooter-timer">90s</span>
               </div>

@@ -5,8 +5,10 @@ import {
   EXPLOSION_DURATION_MS,
   GRID_COLS,
   GRID_ROWS,
+  MAP_THEMES,
   MAX_PLAYERS,
   PLAYER_COLORS,
+  POWERUP_META,
   POWERUP_TYPES,
   SPEED_STEP,
   TILE_TYPES,
@@ -15,6 +17,17 @@ import {
 const TILE_PX = 60;
 const CANVAS_W = GRID_COLS * TILE_PX; // 780
 const CANVAS_H = GRID_ROWS * TILE_PX; // 660
+
+const DEFAULT_PALETTE = {
+  floorA: '#e6f4d3',
+  floorB: '#d9ecc0',
+  hardTop: '#475569',
+  hardSide: '#334155',
+  softTop: '#e07a5f',
+  softSide: '#b85d43',
+  border: '#16213e',
+  sudden: '#9f1239',
+};
 
 function createCrownSvg() {
   return `
@@ -35,9 +48,13 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function tileHash(x, y) {
+  return ((x * 73856093) ^ (y * 19349663)) >>> 0;
+}
+
 /**
- * BomberView — Manages Setup Screen, Online Waiting Lobby, 13x11 Canvas Arena,
- * Mobile D-Pad + Bomb Controls, Live Standings, and Podium Leaderboard.
+ * BomberView — Manages Setup Screen, Online Waiting Lobby, 5-Theme 13x11 Canvas Arena,
+ * 60fps Particle / Game Feel Effects, Mobile D-Pad + Bomb Controls, Live Standings, and Podium.
  */
 export class BomberView {
   constructor() {
@@ -57,6 +74,7 @@ export class BomberView {
     this.colorPaletteEl = document.getElementById('bomber-color-palette');
     this.durationBtns = Array.from(this.rootEl.querySelectorAll('.bomber-duration-btn'));
     this.setBtns = Array.from(this.rootEl.querySelectorAll('.bomber-set-btn'));
+    this.mapBtns = Array.from(this.rootEl.querySelectorAll('.bomber-map-btn'));
 
     // Bot-specific setup
     this.botOptionsEl = document.getElementById('bomber-bot-options');
@@ -86,12 +104,16 @@ export class BomberView {
     this.leaveRoomBtn = document.getElementById('bomber-leave-room-btn');
     this.feedbackMsgEl = document.getElementById('bomber-feedback-msg');
 
-    // Play Arena elements
+    // Play Arena HUD elements
     this.setBadgeEl = document.getElementById('bomber-set-badge');
+    this.mapBadgeEl = document.getElementById('bomber-map-badge');
     this.suddenBadgeEl = document.getElementById('bomber-sudden-badge');
     this.statBombsEl = document.getElementById('bomber-stat-bombs');
     this.statRangeEl = document.getElementById('bomber-stat-range');
     this.statSpeedEl = document.getElementById('bomber-stat-speed');
+    this.skillShieldEl = document.getElementById('bomber-skill-shield');
+    this.skillKickEl = document.getElementById('bomber-skill-kick');
+    this.skillPierceEl = document.getElementById('bomber-skill-pierce');
     this.timerEl = document.getElementById('bomber-timer');
 
     this.arenaStageEl = document.getElementById('bomber-arena-stage');
@@ -117,9 +139,30 @@ export class BomberView {
     this.rematchStatusEl = document.getElementById('bomber-rematch-status');
     this.exitResultBtn = document.getElementById('bomber-exit-result-btn');
 
+    // Visual effects & cached state
     this._lastLiveScoreSig = '';
+    this._lastAppliedMapId = '';
+    this.particles = [];
+    this.shockwaves = [];
+    this.floatingTexts = [];
+    this.reducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
     this._renderColorSwatches(this.colorPaletteEl, 'setup');
     this._renderColorSwatches(this.waitingColorPaletteEl, 'waiting');
+  }
+
+  _getTheme(mapId) {
+    const t = (MAP_THEMES && MAP_THEMES[mapId]) || (MAP_THEMES && MAP_THEMES.meadow) || null;
+    return {
+      id: t?.id || mapId || 'meadow',
+      name: t?.name || 'Cỏ Xanh Cổ Điển',
+      badge: t?.badge || 'Cỏ Xanh',
+      accentHex: t?.accentHex || '#3ddc97',
+      bgSoft: t?.bgSoft || '#e8fff4',
+      palette: { ...DEFAULT_PALETTE, ...(t?.palette || {}) },
+    };
   }
 
   _renderColorSwatches(container, scope) {
@@ -153,6 +196,9 @@ export class BomberView {
     this.playScreenEl.hidden = screen !== 'play';
     this.resultScreenEl.hidden = screen !== 'result';
     document.body.classList.toggle('is-playing-game', screen === 'play');
+    if (screen !== 'play') {
+      this.clearEffects();
+    }
     window.scrollTo({ top: 0 });
   }
 
@@ -191,7 +237,7 @@ export class BomberView {
     });
   }
 
-  updateConfigUI({ duration, totalSets, botCount, botDifficulty }) {
+  updateConfigUI({ duration, totalSets, botCount, botDifficulty, mapMode = 'random' }) {
     this.durationBtns.forEach((btn) => {
       const active = Number(btn.dataset.duration) === duration;
       btn.classList.toggle('is-active', active);
@@ -199,6 +245,11 @@ export class BomberView {
     });
     this.setBtns.forEach((btn) => {
       const active = Number(btn.dataset.sets) === totalSets;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    this.mapBtns.forEach((btn) => {
+      const active = btn.dataset.map === mapMode;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -226,7 +277,11 @@ export class BomberView {
 
     this.activeRoomCodeEl.textContent = roomCode;
     this.roomCountBadgeEl.textContent = `${playerList.length}/${MAX_PLAYERS} người`;
-    this.waitingConfigSummaryEl.textContent = `${config?.totalSets || 3} hiệp · ${config?.duration || 90}s/hiệp`;
+    const mapLabel =
+      config?.mapMode && config.mapMode !== 'random'
+        ? this._getTheme(config.mapMode).badge
+        : 'Đổi map mỗi hiệp';
+    this.waitingConfigSummaryEl.textContent = `${config?.totalSets || 3} hiệp · ${config?.duration || 90}s · ${mapLabel}`;
 
     const myColor = players?.[myUid]?.color || '';
     const takenByOthers = new Set(
@@ -267,9 +322,25 @@ export class BomberView {
 
   updateHud(state, myId) {
     this.setBadgeEl.textContent = `Hiệp ${state.currentSet}/${state.totalSets}`;
+    const theme = this._getTheme(state.mapId);
+    if (this._lastAppliedMapId !== theme.id) {
+      this._lastAppliedMapId = theme.id;
+      if (this.mapBadgeEl) {
+        this.mapBadgeEl.textContent = state.mapName || theme.name;
+        this.mapBadgeEl.style.setProperty('--bomber-map-bg', theme.bgSoft);
+      }
+      if (this.arenaStageEl) {
+        this.arenaStageEl.style.setProperty('--bomber-stage-border', theme.palette.border || '#16213e');
+        this.arenaStageEl.style.setProperty('--bomber-stage-bg', theme.palette.floorB);
+      }
+    }
+
     const timeLeftSec = Math.max(0, Math.ceil((state.timeRemainingMs || 0) / 1000));
     this.timerEl.textContent = `${timeLeftSec}s`;
-    this.timerEl.classList.toggle('shooter-timer--urgent', Boolean(state.suddenDeathActive) || (timeLeftSec <= 10 && timeLeftSec > 0));
+    this.timerEl.classList.toggle(
+      'shooter-timer--urgent',
+      Boolean(state.suddenDeathActive) || (timeLeftSec <= 10 && timeLeftSec > 0)
+    );
     this.suddenBadgeEl.hidden = !state.suddenDeathActive;
 
     const me = state.players.find((p) => p.id === myId);
@@ -278,12 +349,15 @@ export class BomberView {
       this.statRangeEl.textContent = String(me.range);
       const speedLv = Math.max(1, Math.round((me.speed - BASE_PLAYER_SPEED) / SPEED_STEP) + 1);
       this.statSpeedEl.textContent = String(speedLv);
+      this.skillShieldEl?.classList.toggle('is-owned', Boolean(me.hasShield));
+      this.skillKickEl?.classList.toggle('is-owned', Boolean(me.canKick));
+      this.skillPierceEl?.classList.toggle('is-owned', Boolean(me.hasPierce));
     }
   }
 
   renderLiveScores(rankedPlayers, myId) {
     const sig = rankedPlayers
-      .map((p) => `${p.id}:${p.wins}:${p.kills}:${p.alive ? 1 : 0}:${p.color}:${p.name}`)
+      .map((p) => `${p.id}:${p.wins}:${p.kills}:${p.alive ? 1 : 0}:${p.hasShield ? 1 : 0}:${p.color}:${p.name}`)
       .join('|');
     if (sig === this._lastLiveScoreSig) return;
     this._lastLiveScoreSig = sig;
@@ -297,7 +371,7 @@ export class BomberView {
         <span class="live-rank">#${idx + 1}</span>
         <span class="player-color-dot" style="background:${colorInfo.hex}" aria-hidden="true"></span>
         <span class="live-name">${this._escape(p.name)}</span>
-        <span class="bomber-live-status" aria-label="${p.alive ? 'Còn sống' : 'Đã bị loại'}">${p.alive ? '●' : '✕'}</span>
+        <span class="bomber-live-status" aria-label="${p.alive ? 'Còn sống' : 'Đã bị loại'}">${p.alive ? (p.hasShield ? '🛡' : '●') : '✕'}</span>
         <strong class="live-pts" title="Số hiệp thắng">${p.wins}W</strong>
       `;
       this.liveScoresEl.appendChild(row);
@@ -315,125 +389,395 @@ export class BomberView {
   }
 
   triggerShake() {
-    if (!this.arenaStageEl) return;
+    if (this.reducedMotion || !this.arenaStageEl) return;
     this.arenaStageEl.classList.remove('bomber-is-shaking');
     void this.arenaStageEl.offsetWidth;
     this.arenaStageEl.classList.add('bomber-is-shaking');
-    setTimeout(() => this.arenaStageEl.classList.remove('bomber-is-shaking'), 260);
+    setTimeout(() => this.arenaStageEl.classList.remove('bomber-is-shaking'), 250);
   }
+
+  // ==================== 60FPS PARTICLES & GAME FEEL ====================
+
+  clearEffects() {
+    this.particles = [];
+    this.shockwaves = [];
+    this.floatingTexts = [];
+  }
+
+  spawnBrickDebris(gx, gy, mapId) {
+    if (this.reducedMotion) return;
+    const theme = this._getTheme(mapId);
+    const cx = (gx + 0.5) * TILE_PX;
+    const cy = (gy + 0.5) * TILE_PX;
+    const colors = [theme.palette.softTop, theme.palette.softSide, '#ffd23f'];
+
+    for (let i = 0; i < 8; i += 1) {
+      const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.5;
+      const speed = 75 + Math.random() * 140;
+      this.particles.push({
+        x: cx + (Math.random() - 0.5) * 14,
+        y: cy + (Math.random() - 0.5) * 14,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 45,
+        size: 6 + Math.random() * 6,
+        rot: Math.random() * Math.PI,
+        vrot: (Math.random() - 0.5) * 10,
+        color: colors[i % colors.length],
+        life: 440 + Math.random() * 160,
+        maxLife: 600,
+      });
+    }
+  }
+
+  spawnShockwave(gx, gy, isPierce = false) {
+    if (this.reducedMotion) return;
+    this.shockwaves.push({
+      x: (gx + 0.5) * TILE_PX,
+      y: (gy + 0.5) * TILE_PX,
+      radius: 14,
+      maxRadius: isPierce ? 105 : 82,
+      color: isPierce ? '#f43f5e' : '#ff7a00',
+      life: 260,
+      maxLife: 260,
+    });
+  }
+
+  spawnShieldBurst(gx, gy) {
+    if (this.reducedMotion) return;
+    const cx = (gx + 0.5) * TILE_PX;
+    const cy = (gy + 0.5) * TILE_PX;
+    this.shockwaves.push({
+      x: cx,
+      y: cy,
+      radius: 18,
+      maxRadius: 68,
+      color: '#38bdf8',
+      life: 320,
+      maxLife: 320,
+    });
+    for (let i = 0; i < 10; i += 1) {
+      const angle = (Math.PI * 2 * i) / 10;
+      const speed = 90 + Math.random() * 90;
+      this.particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 5 + Math.random() * 4,
+        rot: 0,
+        vrot: 6,
+        color: i % 2 === 0 ? '#7dd3fc' : '#ffffff',
+        life: 360,
+        maxLife: 360,
+      });
+    }
+  }
+
+  spawnFloatingText(gx, gy, text, colorHex = '#ffd23f') {
+    this.floatingTexts.push({
+      x: (gx + 0.5) * TILE_PX,
+      y: (gy + 0.25) * TILE_PX,
+      text: String(text || ''),
+      color: colorHex,
+      life: 820,
+      maxLife: 820,
+    });
+  }
+
+  updateEffects(dtMs) {
+    const dt = dtMs / 1000;
+
+    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+      const p = this.particles[i];
+      p.life -= dtMs;
+      if (p.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 320 * dt;
+      p.rot += p.vrot * dt;
+    }
+
+    for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {
+      const s = this.shockwaves[i];
+      s.life -= dtMs;
+      if (s.life <= 0) {
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const progress = 1 - s.life / s.maxLife;
+      s.radius = 14 + (s.maxRadius - 14) * progress;
+    }
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i -= 1) {
+      const f = this.floatingTexts[i];
+      f.life -= dtMs;
+      if (f.life <= 0) {
+        this.floatingTexts.splice(i, 1);
+        continue;
+      }
+      f.y -= 42 * dt;
+    }
+  }
+
+  // ==================== CANVAS RENDERER ====================
 
   renderFrame(state, myId, nowMs = performance.now()) {
     const ctx = this.ctx;
     if (!ctx || !state || !state.grid) return;
 
+    const theme = this._getTheme(state.mapId);
+    const pal = theme.palette;
+
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // 1. Draw 13x11 tile map
+    // 1. Draw 13x11 themed tile map
     for (let y = 0; y < GRID_ROWS; y += 1) {
       for (let x = 0; x < GRID_COLS; x += 1) {
         const tile = state.grid[y][x];
         const px = x * TILE_PX;
         const py = y * TILE_PX;
 
-        // Base checkerboard grass/floor
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#e6f4d3' : '#d9ecc0';
+        // Base floor tile
+        ctx.fillStyle = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
         ctx.fillRect(px, py, TILE_PX, TILE_PX);
 
-        if (tile === TILE_TYPES.HARD) {
-          this._drawHardWall(ctx, px, py);
+        if (tile === TILE_TYPES.EMPTY) {
+          this._drawFloorPattern(ctx, theme.id, x, y, px, py);
+        } else if (tile === TILE_TYPES.HARD) {
+          this._drawHardWall(ctx, theme.id, pal, px, py);
         } else if (tile === TILE_TYPES.SOFT) {
-          this._drawSoftBrick(ctx, px, py);
+          this._drawSoftBrick(ctx, theme.id, pal, px, py);
         } else if (tile === TILE_TYPES.SUDDEN) {
-          this._drawSuddenWall(ctx, px, py);
+          this._drawSuddenWall(ctx, pal, px, py);
         }
       }
     }
 
-    // 2. Draw Powerups
-    const bob = Math.sin(nowMs / 220) * 3;
+    // 2. Draw Powerups (6 items with soft aura)
+    const bob = this.reducedMotion ? 0 : Math.sin(nowMs / 210) * 3;
     (state.powerups || []).forEach((pu) => {
-      this._drawPowerup(ctx, pu, bob);
+      this._drawPowerup(ctx, pu, bob, nowMs);
     });
 
-    // 3. Draw Bombs
+    // 3. Draw Bombs (with sliding trails & pierce highlight)
     (state.bombs || []).forEach((bomb) => {
       this._drawBomb(ctx, bomb, nowMs);
     });
 
-    // 4. Draw Explosions
+    // 4. Draw Explosions (normal & pierce)
     (state.explosions || []).forEach((exp) => {
       this._drawExplosion(ctx, exp);
     });
 
-    // 5. Draw Alive Players (sorted by y for natural depth overlap)
+    // 5. Draw Shockwaves
+    this.shockwaves.forEach((s) => {
+      const alpha = Math.max(0, s.life / s.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 5 * alpha + 1.5;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 6. Draw Alive Players (sorted by y)
     const alivePlayers = (state.players || [])
       .filter((p) => p.alive)
       .sort((a, b) => a.y - b.y);
     alivePlayers.forEach((p) => {
       this._drawPlayer(ctx, p, p.id === myId, nowMs);
     });
+
+    // 7. Draw Brick Debris & Spark Particles
+    this.particles.forEach((p) => {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#16213e';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      ctx.strokeRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      ctx.restore();
+    });
+
+    // 8. Draw Floating Callout Texts
+    this.floatingTexts.forEach((f) => {
+      const alpha = Math.max(0, Math.min(1, (f.life / f.maxLife) * 1.35));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '800 16px "Baloo 2", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#16213e';
+      ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+      ctx.restore();
+    });
   }
 
-  _drawHardWall(ctx, px, py) {
+  _drawFloorPattern(ctx, mapId, x, y, px, py) {
+    const h = tileHash(x, y);
+    if (mapId === 'meadow') {
+      if (h % 3 === 0) {
+        ctx.strokeStyle = 'rgba(34, 139, 34, 0.22)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px + 16, py + 44);
+        ctx.lineTo(px + 13, py + 34);
+        ctx.moveTo(px + 20, py + 44);
+        ctx.lineTo(px + 23, py + 35);
+        ctx.stroke();
+      }
+    } else if (mapId === 'desert') {
+      ctx.strokeStyle = 'rgba(180, 115, 45, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + 24 + (h % 14));
+      ctx.quadraticCurveTo(px + 30, py + 18 + (h % 14), px + 50, py + 24 + (h % 14));
+      ctx.stroke();
+    } else if (mapId === 'glacier') {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px + 12, py + 16);
+      ctx.lineTo(px + 26, py + 30);
+      if (h % 2 === 0) {
+        ctx.moveTo(px + 36, py + 34);
+        ctx.lineTo(px + 48, py + 46);
+      }
+      ctx.stroke();
+    } else if (mapId === 'volcano') {
+      if (h % 3 === 0) {
+        ctx.strokeStyle = 'rgba(255, 102, 26, 0.34)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px + 10, py + 18);
+        ctx.lineTo(px + 26, py + 28);
+        ctx.lineTo(px + 42, py + 22);
+        ctx.stroke();
+      }
+    } else if (mapId === 'jungle') {
+      ctx.strokeStyle = 'rgba(22, 65, 45, 0.14)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px + 5, py + 5, TILE_PX - 10, TILE_PX - 10);
+      if (h % 4 === 0) {
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.25)';
+        ctx.beginPath();
+        ctx.arc(px + 16, py + 16, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  _drawHardWall(ctx, mapId, pal, px, py) {
     const pad = 2;
-    drawRoundedRect(ctx, px + pad, py + pad, TILE_PX - pad * 2, TILE_PX - pad * 2, 9);
-    ctx.fillStyle = '#475569';
+    // Drop shadow base
+    drawRoundedRect(ctx, px + pad, py + pad + 4, TILE_PX - pad * 2, TILE_PX - pad * 2 - 4, 9);
+    ctx.fillStyle = pal.hardSide;
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     ctx.strokeStyle = '#16213e';
     ctx.stroke();
 
-    // Top bevel highlight
-    drawRoundedRect(ctx, px + 7, py + 7, TILE_PX - 14, 10, 4);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    // Top raised face
+    drawRoundedRect(ctx, px + pad, py + pad, TILE_PX - pad * 2, TILE_PX - pad * 2 - 8, 9);
+    ctx.fillStyle = pal.hardTop;
+    ctx.fill();
+    ctx.stroke();
+
+    // Specular highlight strip
+    drawRoundedRect(ctx, px + 8, py + 7, TILE_PX - 16, 8, 4);
+    ctx.fillStyle = mapId === 'glacier' ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.24)';
     ctx.fill();
 
-    // Rivets
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.arc(px + 12, py + TILE_PX - 12, 2.5, 0, Math.PI * 2);
-    ctx.arc(px + TILE_PX - 12, py + TILE_PX - 12, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Theme detail accent
+    if (mapId === 'volcano') {
+      ctx.strokeStyle = 'rgba(255, 122, 0, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px + 14, py + 32);
+      ctx.lineTo(px + 28, py + 24);
+      ctx.lineTo(px + 44, py + 34);
+      ctx.stroke();
+    } else if (mapId === 'jungle') {
+      ctx.fillStyle = 'rgba(61, 220, 151, 0.45)';
+      ctx.beginPath();
+      ctx.arc(px + 14, py + 14, 4, 0, Math.PI * 2);
+      ctx.arc(px + 22, py + 12, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(22, 33, 62, 0.42)';
+      ctx.beginPath();
+      ctx.arc(px + 12, py + TILE_PX - 17, 2.4, 0, Math.PI * 2);
+      ctx.arc(px + TILE_PX - 12, py + TILE_PX - 17, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  _drawSoftBrick(ctx, px, py) {
+  _drawSoftBrick(ctx, mapId, pal, px, py) {
     const pad = 3;
-    drawRoundedRect(ctx, px + pad, py + pad, TILE_PX - pad * 2, TILE_PX - pad * 2, 8);
-    ctx.fillStyle = '#e07a5f';
+    // Lower depth lip
+    drawRoundedRect(ctx, px + pad, py + pad + 4, TILE_PX - pad * 2, TILE_PX - pad * 2 - 4, 8);
+    ctx.fillStyle = pal.softSide;
     ctx.fill();
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.4;
     ctx.strokeStyle = '#16213e';
     ctx.stroke();
 
-    // Mortar brick lines
-    ctx.strokeStyle = 'rgba(22, 33, 62, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(px + 5, py + TILE_PX * 0.5);
-    ctx.lineTo(px + TILE_PX - 5, py + TILE_PX * 0.5);
-    ctx.moveTo(px + TILE_PX * 0.5, py + 5);
-    ctx.lineTo(px + TILE_PX * 0.5, py + TILE_PX * 0.5);
-    ctx.moveTo(px + TILE_PX * 0.28, py + TILE_PX * 0.5);
-    ctx.lineTo(px + TILE_PX * 0.28, py + TILE_PX - 5);
-    ctx.moveTo(px + TILE_PX * 0.72, py + TILE_PX * 0.5);
-    ctx.lineTo(px + TILE_PX * 0.72, py + TILE_PX - 5);
+    // Top face
+    drawRoundedRect(ctx, px + pad, py + pad, TILE_PX - pad * 2, TILE_PX - pad * 2 - 6, 8);
+    ctx.fillStyle = pal.softTop;
+    ctx.fill();
     ctx.stroke();
 
-    // Highlight strip
-    ctx.fillStyle = 'rgba(255, 245, 230, 0.28)';
-    ctx.fillRect(px + 7, py + 7, TILE_PX - 14, 6);
+    // Mortar / crate lines
+    ctx.strokeStyle = 'rgba(22, 33, 62, 0.32)';
+    ctx.lineWidth = 2;
+    if (mapId === 'desert' || mapId === 'jungle') {
+      // Wooden crate cross
+      ctx.beginPath();
+      ctx.moveTo(px + 9, py + 9);
+      ctx.lineTo(px + TILE_PX - 9, py + TILE_PX - 14);
+      ctx.moveTo(px + TILE_PX - 9, py + 9);
+      ctx.lineTo(px + 9, py + TILE_PX - 14);
+      ctx.stroke();
+    } else {
+      // Classic brick mortar
+      ctx.beginPath();
+      ctx.moveTo(px + 5, py + TILE_PX * 0.46);
+      ctx.lineTo(px + TILE_PX - 5, py + TILE_PX * 0.46);
+      ctx.moveTo(px + TILE_PX * 0.5, py + 5);
+      ctx.lineTo(px + TILE_PX * 0.5, py + TILE_PX * 0.46);
+      ctx.moveTo(px + TILE_PX * 0.28, py + TILE_PX * 0.46);
+      ctx.lineTo(px + TILE_PX * 0.28, py + TILE_PX - 10);
+      ctx.moveTo(px + TILE_PX * 0.72, py + TILE_PX * 0.46);
+      ctx.lineTo(px + TILE_PX * 0.72, py + TILE_PX - 10);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillRect(px + 8, py + 7, TILE_PX - 16, 5);
   }
 
-  _drawSuddenWall(ctx, px, py) {
+  _drawSuddenWall(ctx, pal, px, py) {
     const pad = 2;
     drawRoundedRect(ctx, px + pad, py + pad, TILE_PX - pad * 2, TILE_PX - pad * 2, 8);
-    ctx.fillStyle = '#9f1239';
+    ctx.fillStyle = pal.sudden || '#9f1239';
     ctx.fill();
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#16213e';
     ctx.stroke();
 
-    // Hazard diagonal stripe
     ctx.save();
     ctx.beginPath();
     ctx.rect(px + 6, py + 6, TILE_PX - 12, TILE_PX - 12);
@@ -449,31 +793,37 @@ export class BomberView {
     ctx.restore();
   }
 
-  _drawPowerup(ctx, pu, bob) {
+  _drawPowerup(ctx, pu, bob, nowMs) {
     const cx = (pu.x + 0.5) * TILE_PX;
     const cy = (pu.y + 0.5) * TILE_PX + bob;
     const r = 19;
+    const meta = POWERUP_META?.[pu.type];
+    const bg = meta?.hex || '#ffd23f';
 
-    let bg = '#ffd23f';
-    let glyph = '+B';
-    if (pu.type === POWERUP_TYPES.RANGE) {
-      bg = '#ff7a00';
-      glyph = '+🔥';
-    } else if (pu.type === POWERUP_TYPES.SPEED) {
-      bg = '#3ddc97';
-      glyph = '⚡';
-    } else if (pu.type === POWERUP_TYPES.BOMB) {
-      bg = '#56ccf2';
-      glyph = '+1';
-    }
+    let glyph = '+1';
+    if (pu.type === POWERUP_TYPES.RANGE) glyph = '🔥';
+    else if (pu.type === POWERUP_TYPES.SPEED) glyph = '⚡';
+    else if (pu.type === POWERUP_TYPES.SHIELD) glyph = '🛡';
+    else if (pu.type === POWERUP_TYPES.KICK) glyph = '🥾';
+    else if (pu.type === POWERUP_TYPES.PIERCE) glyph = '💥';
 
-    // Shadow
+    // Soft glowing aura
+    const glowR = r + 5 + (this.reducedMotion ? 0 : Math.sin(nowMs / 180) * 2.2);
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.beginPath();
+    ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.restore();
+
+    // Ground shadow
     ctx.fillStyle = 'rgba(22, 33, 62, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(cx, (pu.y + 0.84) * TILE_PX, 15, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, (pu.y + 0.85) * TILE_PX, 15, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Badge circle
+    // Sticker badge circle
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fillStyle = bg;
@@ -482,9 +832,15 @@ export class BomberView {
     ctx.strokeStyle = '#16213e';
     ctx.stroke();
 
-    // Label
+    // White inner gloss arc
+    ctx.beginPath();
+    ctx.arc(cx - 5, cy - 6, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+    ctx.fill();
+
+    // Glyph
     ctx.fillStyle = '#16213e';
-    ctx.font = '800 15px "Baloo 2", sans-serif';
+    ctx.font = '800 16px "Baloo 2", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(glyph, cx, cy + 1);
@@ -493,10 +849,28 @@ export class BomberView {
   _drawBomb(ctx, bomb, nowMs) {
     const cx = (bomb.x + 0.5) * TILE_PX;
     const cy = (bomb.y + 0.54) * TILE_PX;
+    const isSliding = Boolean(bomb.vx || bomb.vy);
     const ratio = Math.max(0, Math.min(1, (bomb.fuseMs ?? BOMB_FUSE_MS) / BOMB_FUSE_MS));
     const freq = ratio < 0.3 ? 65 : 140;
-    const pulse = 1 + Math.sin(nowMs / freq) * (ratio < 0.3 ? 0.13 : 0.06);
+    const pulse = this.reducedMotion ? 1 : 1 + Math.sin(nowMs / freq) * (ratio < 0.3 ? 0.13 : 0.06);
     const radius = 19 * pulse;
+
+    // Speed trail when kicked & sliding!
+    if (isSliding) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.65)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i += 1) {
+        const offX = bomb.vy ? i * 10 : 0;
+        const offY = bomb.vx ? i * 10 : 0;
+        ctx.beginPath();
+        ctx.moveTo(cx - bomb.vx * 18 + offX, cy - bomb.vy * 18 + offY);
+        ctx.lineTo(cx - bomb.vx * 36 + offX, cy - bomb.vy * 36 + offY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Ground shadow
     ctx.fillStyle = 'rgba(22, 33, 62, 0.28)';
@@ -504,20 +878,28 @@ export class BomberView {
     ctx.ellipse(cx, cy + 16, 17, 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Bomb body
+    // Bomb body (pierce bombs glow crimson-rimmed!)
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = ratio < 0.25 && Math.floor(nowMs / 80) % 2 === 0 ? '#dc2626' : '#1e293b';
+    const flash = ratio < 0.25 && Math.floor(nowMs / 80) % 2 === 0;
+    ctx.fillStyle = flash ? '#dc2626' : bomb.pierce ? '#450a0a' : '#1e293b';
     ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#16213e';
+    ctx.lineWidth = bomb.pierce ? 3.6 : 3;
+    ctx.strokeStyle = bomb.pierce ? '#f43f5e' : '#16213e';
     ctx.stroke();
 
-    // Specular dot
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.beginPath();
-    ctx.arc(cx - 6, cy - 6, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Pierce core star badge
+    if (bomb.pierce) {
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath();
+      ctx.arc(cx, cy + 1, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.beginPath();
+      ctx.arc(cx - 6, cy - 6, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Cap
     drawRoundedRect(ctx, cx - 5, cy - radius - 4, 10, 6, 2);
@@ -539,7 +921,7 @@ export class BomberView {
 
     ctx.fillStyle = '#ffd23f';
     ctx.beginPath();
-    ctx.arc(sparkX, sparkY, 4.5 + Math.sin(nowMs / 45) * 1.5, 0, Math.PI * 2);
+    ctx.arc(sparkX, sparkY, 4.5 + (this.reducedMotion ? 0 : Math.sin(nowMs / 45) * 1.5), 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 1.6;
     ctx.strokeStyle = '#ef4444';
@@ -554,12 +936,12 @@ export class BomberView {
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    // Outer fiery orange beam
+    // Outer beam (pierce explosions have fiery crimson-magenta outer aura)
     drawRoundedRect(ctx, px + 3, py + 3, TILE_PX - 6, TILE_PX - 6, 12);
-    ctx.fillStyle = '#ff5a1f';
+    ctx.fillStyle = exp.pierce ? '#e11d48' : '#ff5a1f';
     ctx.fill();
 
-    // Inner gold-yellow flame
+    // Inner gold flame
     drawRoundedRect(ctx, px + 10, py + 10, TILE_PX - 20, TILE_PX - 20, 9);
     ctx.fillStyle = '#ffd23f';
     ctx.fill();
@@ -577,22 +959,29 @@ export class BomberView {
     const cy = (p.y + 0.5) * TILE_PX;
     const colorInfo = COLOR_BY_ID[p.color] || PLAYER_COLORS[0];
 
+    ctx.save();
+
+    // Invulnerability blink after shield break
+    if (p.invulnMs > 0 && Math.floor(nowMs / 75) % 2 === 0) {
+      ctx.globalAlpha = 0.42;
+    }
+
     // Ground shadow
     ctx.fillStyle = 'rgba(22, 33, 62, 0.24)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 19, 17, 6.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Highlight ring for local player
+    // Local player gold indicator ring
     if (isMe) {
       ctx.beginPath();
-      ctx.arc(cx, cy + 2, 23 + Math.sin(nowMs / 260) * 1.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy + 2, 23 + (this.reducedMotion ? 0 : Math.sin(nowMs / 260) * 1.5), 0, Math.PI * 2);
       ctx.strokeStyle = '#ffd23f';
       ctx.lineWidth = 3.5;
       ctx.stroke();
     }
 
-    // Character body (chunky rounded sticker character)
+    // Character body
     ctx.beginPath();
     ctx.arc(cx, cy, 20, 0, Math.PI * 2);
     ctx.fillStyle = colorInfo.hex;
@@ -623,11 +1012,23 @@ export class BomberView {
     ctx.arc(cx + 4 + ox * 1.15, cy + oy, 2.3, 0, Math.PI * 2);
     ctx.fill();
 
+    // Energy Shield Aura Bubble when p.hasShield === true
+    if (p.hasShield) {
+      const shieldR = 25 + (this.reducedMotion ? 0 : Math.sin(nowMs / 190) * 1.8);
+      ctx.beginPath();
+      ctx.arc(cx, cy, shieldR, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.fill();
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+    }
+
     // Compact name pill above head
     const shortName = String(p.name || '').slice(0, 10);
     ctx.font = '800 11px "Nunito", sans-serif';
     const tw = Math.min(74, ctx.measureText(shortName).width + 10);
-    const pillY = cy - 35;
+    const pillY = cy - 36;
     drawRoundedRect(ctx, cx - tw / 2, pillY, tw, 16, 8);
     ctx.fillStyle = isMe ? '#ffd23f' : 'rgba(255, 255, 255, 0.92)';
     ctx.fill();
@@ -639,6 +1040,8 @@ export class BomberView {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(shortName, cx, pillY + 8.5);
+
+    ctx.restore();
   }
 
   renderLeaderboard({ rankedPlayers, mode, myUid }) {
@@ -662,7 +1065,6 @@ export class BomberView {
     rankedPlayers.forEach((p, idx) => {
       const rank = p.rank || idx + 1;
       const colorInfo = COLOR_BY_ID[p.color] || PLAYER_COLORS[0];
-      // ONLY Top 1, 2, 3 get gold/silver/bronze highlight; Top 4 stays neutral!
       const rankClass = rank <= 3 ? ` podium-row--rank-${rank}` : '';
       const rankLabel = rank === 1 ? 'TOP 1' : rank === 2 ? 'TOP 2' : rank === 3 ? 'TOP 3' : `#${rank}`;
 

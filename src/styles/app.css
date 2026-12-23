@@ -2990,6 +2990,74 @@
   background: var(--surface-mint);
 }
 
+.bomber-chip--shield {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.bomber-chip--kick {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.bomber-chip--pierce {
+  background: #ffe4e6;
+  color: #be123c;
+}
+
+.bomber-map-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.bomber-map-btn {
+  font-size: 0.78rem;
+  min-height: 36px;
+  padding: 5px 6px;
+}
+
+.bomber-map-badge {
+  background: var(--bomber-map-bg, var(--surface-mint));
+  color: var(--ink);
+  font-size: 0.74rem;
+}
+
+.bomber-skill-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 2px dashed rgba(22, 33, 62, 0.28);
+  background: rgba(241, 245, 249, 0.7);
+  color: var(--fg-subtle);
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+  opacity: 0.55;
+  transition: transform var(--dur-fast) var(--ease-pop), background-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+
+.bomber-skill-pill.is-owned {
+  border-style: solid;
+  border-color: var(--ink);
+  color: var(--ink);
+  opacity: 1;
+  box-shadow: var(--shadow-xs);
+  transform: scale(1.04);
+}
+
+.bomber-skill-pill--shield.is-owned {
+  background: #7dd3fc;
+}
+
+.bomber-skill-pill--kick.is-owned {
+  background: #d8b4fe;
+}
+
+.bomber-skill-pill--pierce.is-owned {
+  background: #fda4af;
+}
+
 /* Arena Layout */
 .bomber-arena-layout {
   display: grid;
@@ -3067,13 +3135,14 @@
   width: 100%;
   aspect-ratio: 13 / 11;
   border-radius: var(--radius-lg);
-  border: var(--border-ink);
+  border: 3px solid var(--bomber-stage-border, var(--ink));
   box-shadow: var(--shadow-lg);
-  background: #d9ecc0;
+  background: var(--bomber-stage-bg, #d9ecc0);
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
+  transition: border-color var(--dur-med) var(--ease-out), background-color var(--dur-med) var(--ease-out);
 }
 
 .bomber-stage.bomber-is-shaking {
@@ -3266,5 +3335,12 @@
   .bomber-sidebar {
     max-height: 100%;
     overflow-y: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bomber-stage.bomber-is-shaking,
+  .bomber-sudden-pill {
+    animation: none;
   }
 }
