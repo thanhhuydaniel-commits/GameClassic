@@ -1,0 +1,855 @@
+import { BOT_FUN_NAMES, PLAYER_COLORS } from './bomberConstants.js';
+import { BomberModel } from './bomberModel.js';
+import { chooseBomberInput, resetBomberAiMemory } from './bomberAi.js';
+import { BomberView } from './bomberView.js';
+import { BomberRoomService, normalizeRoomCode, sanitizePlayerName } from './bomberRoomService.js';
+import { sound } from '../../core/sound.js';
+
+const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
+const SNAPSHOT_INTERVAL_MS = 55; // ~18 Hz host state broadcast
+const INPUT_PUSH_MIN_MS = 40;
+
+const KEY_TO_DIR = {
+  ArrowUp: 'up',
+  KeyW: 'up',
+  ArrowDown: 'down',
+  KeyS: 'down',
+  ArrowLeft: 'left',
+  KeyA: 'left',
+  ArrowRight: 'right',
+  KeyD: 'right',
+};
+
+/**
+ * BomberController — Coordinates 2–4 player Boom Arena (Bot & Online Host-Authoritative modes).
+ */
+export class BomberController {
+  constructor({ onToast }) {
+    this.model = new BomberModel();
+    this.view = new BomberView();
+    this.roomService = new BomberRoomService();
+    this.onToast = onToast || (() => {});
+
+    this.mode = 'bot'; // 'bot' | 'online'
+    this.screen = 'setup'; // 'setup' | 'play' | 'result'
+    this.selectedColor = PLAYER_COLORS[0].id;
+    this.duration = 90;
+    this.totalSets = 3;
+    this.botCount = 3; // 1 human + 3 bots = 4 players default
+    this.botDifficulty = 'medium';
+
+    // Animation loop & input state
+    this.rafId = null;
+    this.lastFrameTime = 0;
+    this.pressedDirs = [];
+    this.touchDir = null;
+    this.pendingPlaceBomb = false;
+    this.localBombSeq = 0;
+
+    // Online sync state
+    this.onlineRoomData = null;
+    this.remoteInputs = {};
+    this.lastAppliedBombSeq = new Map();
+    this.lastSnapshotPushAt = 0;
+    this.lastInputPushAt = 0;
+    this.lastSentInputSig = '';
+    this.lastOnlineMatchSeq = 0;
+    this.rematchTriggered = false;
+    this.lastSyncedRound = 0;
+
+    this._loadSavedNickname();
+    this._bindEvents();
+    this._syncSetupUI();
+  }
+
+  _loadSavedNickname() {
+    try {
+      const saved = localStorage.getItem(NICKNAME_STORAGE_KEY) || '';
+      if (saved) this.view.nicknameInput.value = saved;
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  _saveNickname(raw) {
+    const clean = sanitizePlayerName(raw, '');
+    if (!clean) return;
+    try {
+      localStorage.setItem(NICKNAME_STORAGE_KEY, clean);
+    } catch {
+      // Ignore
+    }
+  }
+
+  _bindEvents() {
+    this.view.modeBotBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this.setMode('bot');
+    });
+    this.view.modeOnlineBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this.setMode('online');
+    });
+
+    this.view.onColorSelect((colorId, scope) => {
+      sound.playUiTap();
+      this._handleColorSelect(colorId, scope);
+    });
+
+    this.view.durationBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playUiTap();
+        this.duration = Number(btn.dataset.duration);
+        this._syncSetupUI();
+        if (this.mode === 'online' && this.roomService.isHost) {
+          this.roomService.updateConfig({ duration: this.duration, totalSets: this.totalSets });
+        }
+      });
+    });
+
+    this.view.setBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playUiTap();
+        this.totalSets = Number(btn.dataset.sets);
+        this._syncSetupUI();
+        if (this.mode === 'online' && this.roomService.isHost) {
+          this.roomService.updateConfig({ duration: this.duration, totalSets: this.totalSets });
+        }
+      });
+    });
+
+    this.view.botCountBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playUiTap();
+        this.botCount = Number(btn.dataset.bots);
+        this._syncSetupUI();
+      });
+    });
+
+    this.view.botDiffBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playUiTap();
+        this.botDifficulty = btn.dataset.difficulty;
+        this._syncSetupUI();
+      });
+    });
+
+    this.view.startBotBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._startBotMatch();
+    });
+
+    // Online controls
+    this.view.createRoomBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleCreateRoom();
+    });
+    this.view.joinForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      sound.playUiTap();
+      this._handleJoinRoom(this.view.roomCodeInput.value);
+    });
+    this.view.copyInviteBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._copyInviteLink();
+    });
+    this.view.onlineReadyBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleToggleReady();
+    });
+    this.view.onlineStartBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleHostStartOnlineMatch();
+    });
+    this.view.leaveRoomBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this.leaveOnlineRoom();
+    });
+
+    // Arena & Result controls
+    this.view.exitPlayBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this.exitToSetup();
+    });
+    this.view.rematchBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this._handleRematchClick();
+    });
+    this.view.exitResultBtn.addEventListener('click', () => {
+      sound.playUiTap();
+      this.exitToSetup();
+    });
+
+    // Keyboard controls (WASD / Arrow keys + Space)
+    window.addEventListener('keydown', (e) => this._handleKeyDown(e));
+    window.addEventListener('keyup', (e) => this._handleKeyUp(e));
+    window.addEventListener('blur', () => {
+      this.pressedDirs = [];
+      this.touchDir = null;
+    });
+
+    // Mobile Touch D-Pad + Place Bomb
+    const dpadBtns = [
+      this.view.dpadUpBtn,
+      this.view.dpadDownBtn,
+      this.view.dpadLeftBtn,
+      this.view.dpadRightBtn,
+    ];
+    dpadBtns.forEach((btn) => {
+      if (!btn) return;
+      const dir = btn.dataset.dir;
+      const startMove = (e) => {
+        e.preventDefault();
+        this.touchDir = dir;
+        btn.classList.add('is-pressed');
+      };
+      const endMove = () => {
+        if (this.touchDir === dir) this.touchDir = null;
+        btn.classList.remove('is-pressed');
+      };
+      btn.addEventListener('pointerdown', startMove);
+      btn.addEventListener('pointerup', endMove);
+      btn.addEventListener('pointercancel', endMove);
+      btn.addEventListener('pointerleave', endMove);
+    });
+
+    this.view.touchBombBtn?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this._triggerPlaceBomb();
+    });
+  }
+
+  _isPlayActive() {
+    return this.screen === 'play' && this.view.rootEl && !this.view.rootEl.hidden;
+  }
+
+  _handleKeyDown(event) {
+    if (!this._isPlayActive()) return;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      if (!event.repeat) {
+        this._triggerPlaceBomb();
+      }
+      return;
+    }
+
+    const dir = KEY_TO_DIR[event.code];
+    if (!dir) return;
+    event.preventDefault();
+    if (!this.pressedDirs.includes(dir)) {
+      this.pressedDirs.push(dir);
+    }
+  }
+
+  _handleKeyUp(event) {
+    const dir = KEY_TO_DIR[event.code];
+    if (!dir) return;
+    this.pressedDirs = this.pressedDirs.filter((d) => d !== dir);
+  }
+
+  _triggerPlaceBomb() {
+    if (!this._isPlayActive()) return;
+    this.pendingPlaceBomb = true;
+    this.localBombSeq += 1;
+  }
+
+  _getCurrentDirectionVector() {
+    const activeDir = this.touchDir || this.pressedDirs[this.pressedDirs.length - 1] || null;
+    if (activeDir === 'up') return { dx: 0, dy: -1 };
+    if (activeDir === 'down') return { dx: 0, dy: 1 };
+    if (activeDir === 'left') return { dx: -1, dy: 0 };
+    if (activeDir === 'right') return { dx: 1, dy: 0 };
+    return { dx: 0, dy: 0 };
+  }
+
+  _stopLoop() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.pressedDirs = [];
+    this.touchDir = null;
+    this.pendingPlaceBomb = false;
+  }
+
+  openSetupScreen() {
+    this._stopLoop();
+    this.screen = 'setup';
+    this.view.showScreen('setup');
+    this._syncSetupUI();
+  }
+
+  async exitToSetup() {
+    this._stopLoop();
+    this.view.showArenaOverlay('');
+    if (this.mode === 'online' && this.roomService.activeRoomCode) {
+      await this.leaveOnlineRoom(true);
+    }
+    this.screen = 'setup';
+    this.view.showScreen('setup');
+    this._syncSetupUI();
+  }
+
+  async setMode(nextMode) {
+    if (this.mode === nextMode) return;
+    if (this.mode === 'online' && this.roomService.activeRoomCode && nextMode !== 'online') {
+      return;
+    }
+    this._stopLoop();
+    this.mode = nextMode;
+    this.view.setFeedback('');
+    this._syncSetupUI();
+  }
+
+  _syncSetupUI() {
+    this.view.setModeUI({
+      mode: this.mode,
+      firebaseReady: this.roomService.isAvailable(),
+      inOnlineRoom: Boolean(this.roomService.activeRoomCode),
+    });
+    this.view.updateConfigUI({
+      duration: this.duration,
+      totalSets: this.totalSets,
+      botCount: this.botCount,
+      botDifficulty: this.botDifficulty,
+    });
+    if (!this.roomService.activeRoomCode) {
+      this.view.updateColorPalette(this.selectedColor, new Set());
+    }
+  }
+
+  async _handleColorSelect(colorId, scope) {
+    if (scope === 'waiting' && this.roomService.activeRoomCode) {
+      const ok = await this.roomService.changeColor(colorId);
+      if (!ok) {
+        this.onToast('Màu này vừa có người khác chọn!');
+      } else {
+        this.selectedColor = colorId;
+      }
+      return;
+    }
+    this.selectedColor = colorId;
+    this.view.updateColorPalette(this.selectedColor, new Set());
+  }
+
+  // ==================== BOT MODE ====================
+
+  _startBotMatch() {
+    this._stopLoop();
+    resetBomberAiMemory();
+
+    const rawName = this.view.nicknameInput.value;
+    this._saveNickname(rawName);
+    const humanName = sanitizePlayerName(rawName, 'Bạn');
+
+    const usedColors = new Set([this.selectedColor]);
+    const availableColors = PLAYER_COLORS.filter((c) => !usedColors.has(c.id));
+    const shuffledNames = [...BOT_FUN_NAMES].sort(() => Math.random() - 0.5);
+
+    const players = [
+      {
+        id: 'human',
+        name: humanName,
+        color: this.selectedColor,
+        isBot: false,
+      },
+    ];
+
+    for (let i = 0; i < this.botCount; i += 1) {
+      const botColor = availableColors[i % availableColors.length]?.id || PLAYER_COLORS[(i + 1) % PLAYER_COLORS.length].id;
+      players.push({
+        id: `bot_${i + 1}`,
+        name: shuffledNames[i % shuffledNames.length] || `Bot ${i + 1}`,
+        color: botColor,
+        isBot: true,
+        botDifficulty: this.botDifficulty,
+      });
+    }
+
+    this.model.initMatch({
+      players,
+      duration: this.duration,
+      totalSets: this.totalSets,
+    });
+
+    this.screen = 'play';
+    this.view.showScreen('play');
+    this.view.showArenaOverlay('');
+    this.lastFrameTime = performance.now();
+    this._startGameLoop();
+  }
+
+  _startGameLoop() {
+    this._stopLoop();
+    this.lastFrameTime = performance.now();
+
+    const tick = (nowMs) => {
+      if (this.screen !== 'play') {
+        this.rafId = null;
+        return;
+      }
+
+      const dtMs = Math.min(50, Math.max(0, nowMs - this.lastFrameTime));
+      this.lastFrameTime = nowMs;
+
+      if (this.mode === 'bot') {
+        this._stepBotFrame(dtMs, nowMs);
+      } else if (this.mode === 'online') {
+        this._stepOnlineFrame(dtMs, nowMs);
+      }
+
+      if (this.screen === 'play') {
+        this.rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  _stepBotFrame(dtMs, nowMs) {
+    const dir = this._getCurrentDirectionVector();
+    const placeBomb = this.pendingPlaceBomb;
+    this.pendingPlaceBomb = false;
+
+    this.model.setPlayerInput('human', { dx: dir.dx, dy: dir.dy, placeBomb });
+
+    const preState = this.model.getState();
+    if (preState.status === 'playing') {
+      preState.players.forEach((p) => {
+        if (p.isBot && p.alive) {
+          const aiInput = chooseBomberInput(this.model, p.id, p.botDifficulty || this.botDifficulty, nowMs);
+          this.model.setPlayerInput(p.id, aiInput);
+        }
+      });
+    }
+
+    const { events } = this.model.step(dtMs);
+    this._handleModelEvents(events);
+
+    const state = this.model.getState();
+    this._renderPlayState(state, 'human', nowMs);
+
+    if (state.status === 'finished') {
+      this._showResultScreen();
+    }
+  }
+
+  _stepOnlineFrame(dtMs, nowMs) {
+    const myUid = this.roomService.myUid;
+    const dir = this._getCurrentDirectionVector();
+    const placeBomb = this.pendingPlaceBomb;
+    this.pendingPlaceBomb = false;
+
+    if (this.roomService.isHost) {
+      // Host authoritative simulation
+      if (myUid) {
+        this.model.setPlayerInput(myUid, { dx: dir.dx, dy: dir.dy, placeBomb });
+      }
+
+      Object.entries(this.remoteInputs || {}).forEach(([uid, inp]) => {
+        if (uid === myUid || !inp) return;
+        const prevSeq = this.lastAppliedBombSeq.get(uid) || 0;
+        const curSeq = Number(inp.bombSeq) || 0;
+        const shouldBomb = curSeq > prevSeq;
+        if (shouldBomb) this.lastAppliedBombSeq.set(uid, curSeq);
+        this.model.setPlayerInput(uid, {
+          dx: Number(inp.dx) || 0,
+          dy: Number(inp.dy) || 0,
+          placeBomb: shouldBomb,
+        });
+      });
+
+      const { events } = this.model.step(dtMs);
+      this._handleModelEvents(events);
+
+      const state = this.model.getState();
+      this._renderPlayState(state, myUid, nowMs);
+
+      const hasImportantEvent = events.some((ev) => ev.type === 'round_end' || ev.type === 'match_end');
+      if (hasImportantEvent || nowMs - this.lastSnapshotPushAt >= SNAPSHOT_INTERVAL_MS) {
+        this.lastSnapshotPushAt = nowMs;
+        this.roomService.publishState(this.model.exportSnapshot()).catch(() => {});
+      }
+
+      if (hasImportantEvent) {
+        const statsByUid = {};
+        state.players.forEach((p) => {
+          statsByUid[p.id] = { wins: p.wins, kills: p.kills, score: p.score };
+        });
+        this.roomService.updatePlayerStats(statsByUid).catch(() => {});
+      }
+
+      if (state.status === 'finished') {
+        this._showResultScreen();
+      }
+    } else {
+      // Guest pushes input to Firebase and renders synced snapshot
+      const sig = `${dir.dx},${dir.dy},${this.localBombSeq}`;
+      if (sig !== this.lastSentInputSig && nowMs - this.lastInputPushAt >= INPUT_PUSH_MIN_MS) {
+        this.lastSentInputSig = sig;
+        this.lastInputPushAt = nowMs;
+        this.roomService.sendInput({
+          dx: dir.dx,
+          dy: dir.dy,
+          bombSeq: this.localBombSeq,
+        }).catch(() => {});
+      }
+
+      const state = this.model.getState();
+      this._renderPlayState(state, myUid, nowMs);
+
+      if (state.status === 'finished') {
+        this._showResultScreen();
+      }
+    }
+  }
+
+  _handleModelEvents(events = []) {
+    events.forEach((ev) => {
+      if (ev.type === 'bomb_placed') {
+        sound.playMove('X');
+      } else if (ev.type === 'explode') {
+        sound.playBombHit();
+        this.view.triggerShake();
+      } else if (ev.type === 'pickup') {
+        sound.playTargetHit(3);
+      } else if (ev.type === 'kill') {
+        sound.playTargetHit(2);
+      } else if (ev.type === 'round_end' || ev.type === 'match_end') {
+        sound.playWin();
+      }
+    });
+  }
+
+  _renderPlayState(state, myId, nowMs) {
+    this.view.updateHud(state, myId);
+    this.view.renderLiveScores(this.model.getLeaderboard(), myId);
+    this.view.renderFrame(state, myId, nowMs);
+
+    if (state.status === 'intermission') {
+      const winner = state.players.find((p) => p.id === state.roundWinnerId);
+      const title = winner ? `${winner.name} thắng Hiệp ${state.currentSet}!` : `Hiệp ${state.currentSet} hòa!`;
+      const sec = Math.max(1, Math.ceil((state.intermissionRemainingMs || 0) / 1000));
+      this.view.showArenaOverlay(title, `Hiệp tiếp theo sau ${sec}s...`);
+    } else {
+      this.view.showArenaOverlay('');
+    }
+  }
+
+  _showResultScreen() {
+    this._stopLoop();
+    this.view.showArenaOverlay('');
+    this.screen = 'result';
+    this.view.showScreen('result');
+
+    const ranked = this.model.getLeaderboard();
+    if (this.mode === 'online' && this.onlineRoomData?.players) {
+      const merged = ranked.map((p) => ({
+        ...p,
+        rematch: Boolean(this.onlineRoomData.players[p.id]?.rematch),
+      }));
+      this.view.renderLeaderboard({
+        rankedPlayers: merged,
+        mode: 'online',
+        myUid: this.roomService.myUid,
+      });
+    } else {
+      this.view.renderLeaderboard({
+        rankedPlayers: ranked,
+        mode: 'bot',
+        myUid: 'human',
+      });
+    }
+  }
+
+  // ==================== ONLINE MODE ====================
+
+  async joinRoomFromUrl(roomCode) {
+    await this.setMode('online');
+    this.screen = 'setup';
+    this.view.showScreen('setup');
+
+    if (!this.roomService.isAvailable()) {
+      this.view.setFeedback('Cần cấu hình Firebase (.env) để vào phòng Online.');
+      return;
+    }
+    this.view.roomCodeInput.value = normalizeRoomCode(roomCode);
+    await this._handleJoinRoom(roomCode);
+  }
+
+  async _handleCreateRoom() {
+    this.view.setFeedback('');
+    const rawName = this.view.nicknameInput.value;
+    this._saveNickname(rawName);
+    const playerName = sanitizePlayerName(rawName, 'Chủ phòng');
+
+    this.view.createRoomBtn.disabled = true;
+    try {
+      const res = await this.roomService.createRoom({
+        playerName,
+        colorId: this.selectedColor,
+        duration: this.duration,
+        totalSets: this.totalSets,
+      });
+      this.selectedColor = res.colorId;
+      this._enterOnlineRoom(res.roomCode);
+      this.onToast(`Đã tạo phòng ${res.roomCode}! Chia sẻ link để bạn bè vào đấu.`);
+    } catch (err) {
+      this.view.setFeedback(err.message || 'Không thể tạo phòng.');
+    } finally {
+      this.view.createRoomBtn.disabled = !this.roomService.isAvailable();
+    }
+  }
+
+  async _handleJoinRoom(rawCode) {
+    this.view.setFeedback('');
+    const code = normalizeRoomCode(rawCode);
+    if (code.length < 4) {
+      this.view.setFeedback('Vui lòng nhập mã phòng gồm 4–6 ký tự.');
+      return;
+    }
+
+    const rawName = this.view.nicknameInput.value;
+    this._saveNickname(rawName);
+    const playerName = sanitizePlayerName(rawName, 'Đấu sĩ');
+
+    try {
+      const res = await this.roomService.joinRoom(code, {
+        playerName,
+        preferredColorId: this.selectedColor,
+      });
+      this.selectedColor = res.colorId;
+      this._enterOnlineRoom(res.roomCode);
+      this.onToast(`Đã vào phòng ${res.roomCode}!`);
+    } catch (err) {
+      this.view.setFeedback(err.message || 'Không thể vào phòng.');
+    }
+  }
+
+  _enterOnlineRoom(roomCode) {
+    this.onlineRoomData = null;
+    this.remoteInputs = {};
+    this.lastAppliedBombSeq.clear();
+    this.lastOnlineMatchSeq = 0;
+    this.rematchTriggered = false;
+    this.localBombSeq = 0;
+    this.lastSentInputSig = '';
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('game', 'bomber');
+    url.searchParams.set('room', roomCode);
+    window.history.replaceState({}, '', url.toString());
+
+    this._syncSetupUI();
+
+    this.roomService.subscribeRoom(roomCode, {
+      onRoomUpdate: (data) => this._handleOnlineRoomUpdate(data),
+      onInputsUpdate: (inputs) => {
+        this.remoteInputs = inputs || {};
+      },
+      onStateUpdate: (snapshot) => {
+        if (!snapshot || this.roomService.isHost) return;
+        this.model.applySnapshot(snapshot);
+        if (snapshot.status === 'finished' && this.screen === 'play') {
+          this._showResultScreen();
+        }
+      },
+      onRoomDeleted: () => {
+        this.onToast('Chủ phòng đã đóng phòng.');
+        this.leaveOnlineRoom(true);
+      },
+    });
+  }
+
+  _handleOnlineRoomUpdate(data) {
+    this.onlineRoomData = data;
+    const players = data.players || {};
+    const config = data.config || { duration: 90, totalSets: 3 };
+    const status = data.status || 'waiting';
+
+    if (status === 'waiting') {
+      this._stopLoop();
+      if (this.screen !== 'setup') {
+        this.screen = 'setup';
+        this.view.showScreen('setup');
+      }
+      this.view.updateOnlineWaitingRoom({
+        inRoom: true,
+        roomCode: this.roomService.activeRoomCode,
+        isHost: this.roomService.isHost,
+        myUid: this.roomService.myUid,
+        hostUid: data.hostUid,
+        players,
+        config,
+        usedColors: data.usedColors || {},
+      });
+      return;
+    }
+
+    if (status === 'playing' || status === 'intermission') {
+      const matchSeq = Number(data.matchSeq || 1);
+      if (matchSeq !== this.lastOnlineMatchSeq || this.screen !== 'play') {
+        this.lastOnlineMatchSeq = matchSeq;
+        this.rematchTriggered = false;
+        this.lastAppliedBombSeq.clear();
+        if (data.state && !this.roomService.isHost) {
+          this.model.applySnapshot(data.state);
+        }
+        this.screen = 'play';
+        this.view.showScreen('play');
+        this.view.showArenaOverlay('');
+        this._startGameLoop();
+      }
+      return;
+    }
+
+    if (status === 'finished') {
+      if (data.state && !this.roomService.isHost) {
+        this.model.applySnapshot(data.state);
+      }
+      if (this.screen !== 'result') {
+        this._showResultScreen();
+      } else {
+        const ranked = this.model.getLeaderboard().map((p) => ({
+          ...p,
+          rematch: Boolean(players[p.id]?.rematch),
+        }));
+        this.view.renderLeaderboard({
+          rankedPlayers: ranked,
+          mode: 'online',
+          myUid: this.roomService.myUid,
+        });
+      }
+
+      // Host triggers unanimous N/N rematch
+      const playerEntries = Object.entries(players);
+      const allVoted = playerEntries.length >= 2 && playerEntries.every(([, p]) => Boolean(p.rematch));
+      if (allVoted && this.roomService.isHost && !this.rematchTriggered) {
+        this.rematchTriggered = true;
+        this._hostStartOnlineMatch(Number(data.matchSeq || 1) + 1, true);
+      }
+    }
+  }
+
+  async _handleToggleReady() {
+    if (!this.onlineRoomData || !this.roomService.myUid) return;
+    const cur = Boolean(this.onlineRoomData.players?.[this.roomService.myUid]?.ready);
+    try {
+      await this.roomService.setReady(!cur);
+    } catch (err) {
+      this.view.setFeedback(err.message || 'Không thể cập nhật trạng thái.');
+    }
+  }
+
+  async _handleHostStartOnlineMatch() {
+    await this._hostStartOnlineMatch(1, false);
+  }
+
+  async _hostStartOnlineMatch(nextMatchSeq, isRematch) {
+    if (!this.roomService.isHost || !this.onlineRoomData) return;
+    const playersObj = this.onlineRoomData.players || {};
+    const playerList = Object.entries(playersObj)
+      .map(([uid, p]) => ({
+        id: uid,
+        name: p.name,
+        color: p.color,
+        isBot: false,
+        joinedAt: p.joinedAt || 0,
+      }))
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+
+    if (playerList.length < 2) {
+      this.onToast('Cần ít nhất 2 người chơi để bắt đầu!');
+      return;
+    }
+
+    const cfg = this.onlineRoomData.config || { duration: this.duration, totalSets: this.totalSets };
+    this.model.initMatch({
+      players: playerList,
+      duration: cfg.duration || 90,
+      totalSets: cfg.totalSets || 3,
+    });
+    this.lastAppliedBombSeq.clear();
+    const initialSnapshot = this.model.exportSnapshot();
+
+    try {
+      if (isRematch) {
+        await this.roomService.startRematch({
+          matchSeq: nextMatchSeq,
+          initialSnapshot,
+          playerUids: playerList.map((p) => p.id),
+        });
+      } else {
+        await this.roomService.startMatch({ initialSnapshot });
+      }
+    } catch (err) {
+      this.rematchTriggered = false;
+      this.view.setFeedback(err.message || 'Không thể bắt đầu trận.');
+    }
+  }
+
+  async _handleRematchClick() {
+    if (this.mode === 'bot') {
+      this._startBotMatch();
+      return;
+    }
+    if (!this.onlineRoomData || !this.roomService.myUid) return;
+    const cur = Boolean(this.onlineRoomData.players?.[this.roomService.myUid]?.rematch);
+    try {
+      await this.roomService.setRematch(!cur);
+    } catch (err) {
+      this.onToast(err.message || 'Không thể gửi yêu cầu chơi lại.');
+    }
+  }
+
+  async leaveOnlineRoom(silent = false) {
+    this._stopLoop();
+    const hadRoom = Boolean(this.roomService.activeRoomCode);
+    await this.roomService.leaveRoom();
+
+    this.onlineRoomData = null;
+    this.remoteInputs = {};
+    this.lastAppliedBombSeq.clear();
+    this.lastOnlineMatchSeq = 0;
+    this.rematchTriggered = false;
+
+    const url = new URL(window.location.href);
+    let urlChanged = false;
+    if (url.searchParams.get('game') === 'bomber') {
+      url.searchParams.delete('game');
+      urlChanged = true;
+    }
+    if (url.searchParams.has('room') && hadRoom) {
+      url.searchParams.delete('room');
+      urlChanged = true;
+    }
+    if (urlChanged) {
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    if (this.screen !== 'setup' && this.mode === 'online') {
+      this.screen = 'setup';
+      this.view.showScreen('setup');
+    }
+
+    this.view.updateOnlineWaitingRoom({ inRoom: false });
+    this._syncSetupUI();
+
+    if (hadRoom && !silent) {
+      this.onToast('Đã rời phòng Đặt Bom.');
+    }
+  }
+
+  async _copyInviteLink() {
+    if (!this.roomService.activeRoomCode) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('game', 'bomber');
+    url.searchParams.set('room', this.roomService.activeRoomCode);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      this.onToast('Đã copy link mời phòng Đặt Bom!');
+    } catch {
+      this.onToast(`Mã phòng của bạn: ${this.roomService.activeRoomCode}`);
+    }
+  }
+}

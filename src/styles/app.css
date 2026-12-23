@@ -2939,3 +2939,332 @@
     gap: 6px;
   }
 }
+
+/* =========================================================
+   Đặt Bom — Boom Arena (2–4 Players, 13x11 Canvas Arena)
+   ========================================================= */
+.game-card-media--bomber {
+  background:
+    radial-gradient(240px 130px at 50% 100%, rgba(255, 122, 0, 0.24), transparent 72%),
+    var(--surface-cream);
+}
+
+.bomber-pill-btn {
+  min-height: 40px;
+  padding: 6px 6px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: 1 1 0;
+  min-width: 44px;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.bomber-pill-btn.is-active {
+  background: var(--mint);
+  box-shadow: var(--shadow-xs);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bomber-pill-btn:not(.is-active):hover {
+    background: var(--yellow-soft);
+    transform: translateY(-1px);
+  }
+}
+
+.bomber-chip--bomb {
+  background: #dbeafe;
+}
+
+.bomber-chip--range {
+  background: #ffedd5;
+}
+
+.bomber-chip--speed {
+  background: var(--surface-mint);
+}
+
+/* Arena Layout */
+.bomber-arena-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.bomber-arena-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.bomber-hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-sm);
+}
+
+.bomber-hud-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bomber-sudden-pill {
+  background: var(--danger);
+  color: var(--surface-white);
+  animation: pulseUrgent 450ms ease-in-out infinite alternate;
+}
+
+.bomber-my-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bomber-stat-pill {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.bomber-stage-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+.bomber-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 13 / 11;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  box-shadow: var(--shadow-lg);
+  background: #d9ecc0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.bomber-stage.bomber-is-shaking {
+  animation: bombShake 240ms ease-out 1;
+}
+
+.bomber-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Mobile Touch Controls (D-Pad + Place Bomb) */
+.bomber-mobile-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.bomber-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 46px);
+  grid-template-rows: repeat(3, 40px);
+  gap: 4px;
+  align-items: center;
+  justify-items: center;
+}
+
+.bomber-dpad-btn {
+  width: 46px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  box-shadow: var(--shadow-xs);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+
+.bomber-dpad-btn--up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.bomber-dpad-btn--left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.bomber-dpad-btn--right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.bomber-dpad-btn--down {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.bomber-dpad-btn.is-pressed,
+.bomber-dpad-btn:active {
+  background: var(--yellow);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.bomber-touch-bomb-btn {
+  min-width: 112px;
+  height: 84px;
+  padding: 8px 14px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  background: var(--orange);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  touch-action: none;
+}
+
+.bomber-touch-bomb-btn:active {
+  background: var(--orange-hover);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+/* Sidebar */
+.bomber-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bomber-live-row.is-dead {
+  opacity: 0.56;
+}
+
+.bomber-live-status {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--win-ink);
+}
+
+.bomber-live-row.is-dead .bomber-live-status {
+  color: var(--danger);
+}
+
+.bomber-keys-card {
+  display: none;
+}
+
+.bomber-keys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.bomber-key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bomber-key-row kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Desktop Locked 100dvh Arena — ZERO vertical scroll at 1280x680 & 1440x900 */
+@media (min-width: 860px) {
+  .bomber-arena-layout {
+    grid-template-columns: minmax(0, 1fr) 270px;
+    gap: 16px;
+    height: 100%;
+    align-items: stretch;
+  }
+
+  .bomber-arena-main {
+    height: 100%;
+  }
+
+  .bomber-stage-wrap {
+    overflow: hidden;
+  }
+
+  .bomber-stage {
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 152px);
+    aspect-ratio: 13 / 11;
+  }
+
+  .bomber-mobile-controls {
+    display: none;
+  }
+
+  .bomber-keys-card {
+    display: flex;
+  }
+
+  .bomber-sidebar {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+}

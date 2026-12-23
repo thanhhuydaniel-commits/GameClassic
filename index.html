@@ -287,6 +287,45 @@
                 </svg>
               </button>
             </article>
+
+            <!-- Bomber Card (NEW ACTIVE GAME) -->
+            <article class="game-card game-card--active" aria-labelledby="bomber-card-title">
+              <div class="game-card-media game-card-media--bomber">
+                <div class="card-sticker-row">
+                  <span class="sticker sticker--orange">Hành động</span>
+                  <span class="sticker sticker--mint">Đang mở</span>
+                </div>
+                <svg viewBox="0 0 132 132" fill="none" aria-hidden="true">
+                  <path d="M66 16v14M66 102v14M16 66h14M102 66h14" stroke="#ff7a00" stroke-width="6" stroke-linecap="round" opacity="0.55" />
+                  <circle cx="62" cy="72" r="36" fill="#1e293b" stroke="#16213e" stroke-width="3.8" />
+                  <circle cx="50" cy="60" r="8" fill="rgba(255,255,255,0.22)" />
+                  <rect x="52" y="30" width="20" height="11" rx="3" fill="#475569" stroke="#16213e" stroke-width="3" />
+                  <path d="M62 30c3-10 13-15 24-11" stroke="#ff7a00" stroke-width="4" stroke-linecap="round" />
+                  <path d="M90 12l4 8 8 4-8 4-4 8-4-8-8-4 8-4 4-8z" fill="#ffd23f" stroke="#16213e" stroke-width="2.2" stroke-linejoin="round" />
+                  <circle cx="96" cy="96" r="13" fill="#3ddc97" stroke="#16213e" stroke-width="2.8" />
+                  <path d="M96 90v12M90 96h12" stroke="#16213e" stroke-width="3" stroke-linecap="round" />
+                </svg>
+              </div>
+
+              <div class="game-card-body">
+                <h3 id="bomber-card-title" class="game-card-title">Đặt Bom</h3>
+                <p class="game-card-desc">
+                  Đấu trường Boom Arena 2–4 người: phá gạch ăn vật phẩm, kích nổ dây chuyền và sống sót qua vòng bo Sudden Death.
+                </p>
+                <div class="chip-row" aria-label="Chế độ chơi">
+                  <span class="tag-chip">2–4 người</span>
+                  <span class="tag-chip">Đấu Bot</span>
+                  <span class="tag-chip">Online</span>
+                </div>
+              </div>
+
+              <button type="button" id="play-bomber-btn" class="card-cta-bar">
+                <span>Vào chơi Đặt Bom</span>
+                <svg class="icon-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </article>
           </div>
         </section>
 
@@ -1130,6 +1169,279 @@
                 </div>
               </div>
             </aside>
+          </div>
+        </section>
+
+        <!-- ================= BOMBER GAME (BOOM ARENA 2–4 PLAYERS) ================= -->
+        <section id="bomber-view" class="game-view" hidden aria-labelledby="bomber-title">
+          <!-- STAGE 1: SETUP & ONLINE WAITING ROOM -->
+          <div id="bomber-setup-screen" class="caro-setup-screen">
+            <div class="setup-card setup-card--wide">
+              <div class="setup-header">
+                <button type="button" id="bomber-back-to-lobby-btn" class="btn btn--ghost btn--sm">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M19 12H5M11 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  <span>Sảnh</span>
+                </button>
+                <h1 id="bomber-title" class="game-heading">Đặt Bom — Boom Arena</h1>
+              </div>
+
+              <!-- ONLY 2 MODES: Bot & Online -->
+              <div class="mode-switch" role="tablist" aria-label="Chế độ chơi Đặt Bom">
+                <button type="button" id="bomber-mode-bot-btn" class="mode-tab is-active" role="tab" aria-selected="true">
+                  Đấu Bot
+                </button>
+                <button type="button" id="bomber-mode-online-btn" class="mode-tab" role="tab" aria-selected="false">
+                  Online (2–4 người)
+                </button>
+              </div>
+
+              <!-- Shared Setup: Nickname, Exclusive Color, Duration & Sets -->
+              <div class="setup-panel">
+                <div class="field-group">
+                  <label for="bomber-nickname-input" class="field-label">Biệt danh của bạn</label>
+                  <input
+                    id="bomber-nickname-input"
+                    type="text"
+                    class="text-input"
+                    placeholder="VD: Vua Đặt Bom, Siêu Phá Gạch..."
+                    maxlength="18"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="field-group">
+                  <span class="field-label">Chọn màu nhân vật</span>
+                  <div id="bomber-color-palette" class="color-palette" role="group" aria-label="Kho màu nhân vật Đặt Bom"></div>
+                </div>
+
+                <div class="two-col-fields">
+                  <div class="field-group" role="group" aria-label="Thời lượng mỗi hiệp">
+                    <span class="field-label">Thời lượng / hiệp</span>
+                    <div class="mini-pill-row">
+                      <button type="button" class="bomber-pill-btn bomber-duration-btn" data-duration="60" aria-pressed="false">60s</button>
+                      <button type="button" class="bomber-pill-btn bomber-duration-btn is-active" data-duration="90" aria-pressed="true">90s</button>
+                      <button type="button" class="bomber-pill-btn bomber-duration-btn" data-duration="120" aria-pressed="false">120s</button>
+                    </div>
+                  </div>
+                  <div class="field-group" role="group" aria-label="Số hiệp đấu">
+                    <span class="field-label">Số hiệp</span>
+                    <div class="mini-pill-row">
+                      <button type="button" class="bomber-pill-btn bomber-set-btn" data-sets="1" aria-pressed="false">1 hiệp</button>
+                      <button type="button" class="bomber-pill-btn bomber-set-btn is-active" data-sets="3" aria-pressed="true">3 hiệp</button>
+                      <button type="button" class="bomber-pill-btn bomber-set-btn" data-sets="5" aria-pressed="false">5 hiệp</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- BOT OPTIONS -->
+              <div id="bomber-bot-options" class="setup-panel">
+                <div class="two-col-fields">
+                  <div class="field-group" role="group" aria-label="Số lượng Bot">
+                    <span class="field-label">Số lượng Bot (Tổng 2–4)</span>
+                    <div class="mini-pill-row">
+                      <button type="button" class="bomber-pill-btn bomber-bot-count-btn" data-bots="1" aria-pressed="false">1</button>
+                      <button type="button" class="bomber-pill-btn bomber-bot-count-btn" data-bots="2" aria-pressed="false">2</button>
+                      <button type="button" class="bomber-pill-btn bomber-bot-count-btn is-active" data-bots="3" aria-pressed="true">3</button>
+                    </div>
+                  </div>
+                  <div class="field-group" role="group" aria-label="Độ khó Bot">
+                    <span class="field-label">Độ khó Bot</span>
+                    <div class="difficulty-pills">
+                      <button type="button" class="bomber-pill-btn bomber-bot-diff-btn" data-difficulty="easy" aria-pressed="false">Dễ</button>
+                      <button type="button" class="bomber-pill-btn bomber-bot-diff-btn is-active" data-difficulty="medium" aria-pressed="true">Trung bình</button>
+                      <button type="button" class="bomber-pill-btn bomber-bot-diff-btn" data-difficulty="hard" aria-pressed="false">Khó</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="target-legend" aria-label="Vật phẩm hỗ trợ">
+                  <span class="legend-chip bomber-chip--bomb">+1 Bom</span>
+                  <span class="legend-chip bomber-chip--range">+Tầm nổ</span>
+                  <span class="legend-chip bomber-chip--speed">+Tốc độ</span>
+                  <span class="legend-chip legend-chip--bomb">20s cuối: Bo thu hẹp</span>
+                </div>
+
+                <button type="button" id="bomber-start-bot-btn" class="btn btn--primary btn--lg btn--full">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M8 5v14l11-7L8 5z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                  </svg>
+                  <span>Bắt đầu đặt bom</span>
+                </button>
+              </div>
+
+              <!-- ONLINE OPTIONS & WAITING ROOM -->
+              <div id="bomber-online-options" class="setup-panel" hidden>
+                <div class="notice-box notice-box--warn" id="bomber-firebase-notice" hidden>
+                  <strong>Chưa cấu hình Firebase (.env)</strong>
+                  <p>Điền thông số Firebase trong <code>.env</code> và cập nhật <code>database.rules.json</code> để chơi Online.</p>
+                </div>
+
+                <div id="bomber-online-join-box" class="room-controls">
+                  <button type="button" id="bomber-create-room-btn" class="btn btn--primary btn--lg btn--full">
+                    Tạo phòng mới (2–4 người)
+                  </button>
+                  <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
+                  <form id="bomber-join-form" class="join-form" novalidate>
+                    <label for="bomber-room-code-input" class="sr-only">Mã phòng Đặt Bom</label>
+                    <input
+                      id="bomber-room-code-input"
+                      type="text"
+                      class="text-input code-input"
+                      placeholder="Nhập mã phòng (VD: BM4K7)"
+                      maxlength="6"
+                      autocomplete="off"
+                      autocapitalize="characters"
+                      spellcheck="false"
+                    />
+                    <button type="submit" id="bomber-join-room-btn" class="btn btn--orange">Vào phòng</button>
+                  </form>
+                </div>
+
+                <!-- 2–4 Player Online Waiting Room -->
+                <div id="bomber-waiting-lobby" class="waiting-lobby" hidden>
+                  <div class="room-code-display">
+                    <div>
+                      <span class="room-code-label">Mã phòng · <span id="bomber-waiting-config-summary">3 hiệp · 90s/hiệp</span></span>
+                      <strong id="bomber-active-room-code" class="room-code-value">-----</strong>
+                    </div>
+                    <div class="room-code-actions">
+                      <span class="room-badge room-badge--live" id="bomber-room-count-badge">1/4 người</span>
+                      <button type="button" id="bomber-copy-invite-btn" class="btn btn--ghost btn--sm">Copy link mời</button>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <span class="field-label">Đổi màu (màu đã có người chọn tự ẩn)</span>
+                    <div id="bomber-waiting-color-palette" class="color-palette" role="group" aria-label="Kho màu còn trống"></div>
+                  </div>
+
+                  <div id="bomber-waiting-players" class="waiting-players-list"></div>
+
+                  <div class="waiting-actions">
+                    <button type="button" id="bomber-online-ready-btn" class="btn btn--gold btn--full">Sẵn sàng</button>
+                    <button type="button" id="bomber-online-start-btn" class="btn btn--primary btn--full" disabled>Bắt đầu trận</button>
+                    <p id="bomber-wait-host-msg" class="wait-host-msg" hidden>Tất cả đã sẵn sàng — chờ chủ phòng bấm Bắt đầu...</p>
+                    <button type="button" id="bomber-leave-room-btn" class="btn btn--danger-ghost btn--full btn--sm">Rời phòng</button>
+                  </div>
+                </div>
+
+                <p id="bomber-feedback-msg" class="feedback-msg" role="alert" aria-live="polite" hidden></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- STAGE 2: BOOM ARENA 13x11 (Locked 100dvh on Desktop) -->
+          <div id="bomber-play-screen" class="bomber-arena-layout" hidden>
+            <div class="bomber-arena-main">
+              <div class="bomber-hud-bar">
+                <div class="bomber-hud-left">
+                  <span id="bomber-set-badge" class="sticker sticker--yellow">Hiệp 1/3</span>
+                  <span id="bomber-sudden-badge" class="sticker bomber-sudden-pill" hidden>SUDDEN DEATH!</span>
+                </div>
+                <div class="bomber-my-stats" id="bomber-my-stats" aria-label="Chỉ số hiện tại của bạn">
+                  <span class="bomber-stat-pill" title="Số bom tối đa">Bom: <strong id="bomber-stat-bombs">1</strong></span>
+                  <span class="bomber-stat-pill" title="Tầm nổ">Tầm: <strong id="bomber-stat-range">2</strong></span>
+                  <span class="bomber-stat-pill" title="Tốc độ">Tốc: <strong id="bomber-stat-speed">1</strong></span>
+                </div>
+                <span id="bomber-timer" class="shooter-timer">90s</span>
+              </div>
+
+              <div class="bomber-stage-wrap">
+                <div id="bomber-arena-stage" class="bomber-stage">
+                  <canvas id="bomber-canvas" class="bomber-canvas" width="780" height="660" role="img" aria-label="Bản đồ Đặt Bom 13x11"></canvas>
+                  <div id="bomber-arena-overlay" class="shooter-overlay" hidden>
+                    <div class="shooter-overlay-card">
+                      <h2 id="bomber-overlay-title" class="shooter-overlay-title">Hết hiệp!</h2>
+                      <p id="bomber-overlay-sub" class="shooter-overlay-sub">Chuẩn bị hiệp tiếp theo...</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Mobile Touch D-Pad + Place Bomb Button -->
+              <div class="bomber-mobile-controls" aria-label="Điều khiển cảm ứng">
+                <div class="bomber-dpad" role="group" aria-label="Phím di chuyển 4 hướng">
+                  <button type="button" id="bomber-dpad-up" class="bomber-dpad-btn bomber-dpad-btn--up" data-dir="up" aria-label="Đi lên">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M12 5l7 8H5l7-8z" fill="currentColor" />
+                    </svg>
+                  </button>
+                  <button type="button" id="bomber-dpad-left" class="bomber-dpad-btn bomber-dpad-btn--left" data-dir="left" aria-label="Đi trái">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M5 12l8-7v14l-8-7z" fill="currentColor" />
+                    </svg>
+                  </button>
+                  <button type="button" id="bomber-dpad-right" class="bomber-dpad-btn bomber-dpad-btn--right" data-dir="right" aria-label="Đi phải">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M19 12l-8 7V5l8 7z" fill="currentColor" />
+                    </svg>
+                  </button>
+                  <button type="button" id="bomber-dpad-down" class="bomber-dpad-btn bomber-dpad-btn--down" data-dir="down" aria-label="Đi xuống">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M12 19l-7-8h14l-7 8z" fill="currentColor" />
+                    </svg>
+                  </button>
+                </div>
+
+                <button type="button" id="bomber-touch-bomb-btn" class="bomber-touch-bomb-btn" aria-label="Đặt bom">
+                  <svg width="28" height="28" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                    <circle cx="22" cy="28" r="14" fill="#1e293b" stroke="#16213e" stroke-width="3" />
+                    <rect x="18" y="10" width="8" height="6" rx="2" fill="#475569" stroke="#16213e" stroke-width="2.2" />
+                    <path d="M22 10c2-5 7-7 12-5" stroke="#ff7a00" stroke-width="3" stroke-linecap="round" />
+                    <circle cx="36" cy="7" r="4" fill="#ffd23f" stroke="#16213e" stroke-width="2" />
+                  </svg>
+                  <span>ĐẶT BOM</span>
+                </button>
+              </div>
+            </div>
+
+            <aside class="bomber-sidebar" aria-label="Bảng điểm Đặt Bom">
+              <div class="panel-card">
+                <h2 class="panel-title">Đấu sĩ (Hiệp thắng)</h2>
+                <div id="bomber-live-scores" class="live-scores-list"></div>
+              </div>
+
+              <div class="panel-card bomber-keys-card">
+                <h2 class="panel-title">Phím điều khiển</h2>
+                <div class="bomber-keys-list">
+                  <div class="bomber-key-row"><span>Di chuyển</span><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd></div>
+                  <div class="bomber-key-row"><span>Đặt bom</span><kbd>Space</kbd></div>
+                </div>
+              </div>
+
+              <button type="button" id="bomber-exit-play-btn" class="btn btn--ghost btn--full">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                Thoát trận
+              </button>
+            </aside>
+          </div>
+
+          <!-- STAGE 3: PODIUM LEADERBOARD & UNANIMOUS N/N REMATCH -->
+          <div id="bomber-result-screen" class="caro-setup-screen" hidden>
+            <div class="setup-card setup-card--wide">
+              <div id="bomber-champion-banner" class="champion-banner"></div>
+
+              <div class="field-group">
+                <span class="field-label">Bảng xếp hạng chung cuộc</span>
+                <div id="bomber-leaderboard-list" class="podium-list"></div>
+              </div>
+
+              <p id="bomber-rematch-status" class="wait-host-msg" hidden></p>
+
+              <div class="waiting-actions">
+                <button type="button" id="bomber-rematch-btn" class="btn btn--primary btn--lg btn--full">
+                  Chơi lại ngay
+                </button>
+                <button type="button" id="bomber-exit-result-btn" class="btn btn--ghost btn--full">
+                  Thoát trận
+                </button>
+              </div>
+            </div>
           </div>
         </section>
       </main>

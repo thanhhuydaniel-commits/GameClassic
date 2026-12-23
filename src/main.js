@@ -7,11 +7,13 @@ import { sound } from './core/sound.js';
 import { CaroController } from './games/caro/caroController.js';
 import { ShooterController } from './games/shooter/shooterController.js';
 import { ChessController } from './games/chess/chessController.js';
+import { BomberController } from './games/bomber/bomberController.js';
 
 const lobbyView = document.getElementById('lobby-view');
 const caroView = document.getElementById('caro-view');
 const shooterView = document.getElementById('shooter-view');
 const chessView = document.getElementById('chess-view');
+const bomberView = document.getElementById('bomber-view');
 
 const playCaroBtn = document.getElementById('play-caro-btn');
 const heroPlayBtn = document.getElementById('hero-play-btn');
@@ -22,6 +24,9 @@ const shooterBackToLobbyBtn = document.getElementById('shooter-back-to-lobby-btn
 
 const playChessBtn = document.getElementById('play-chess-btn');
 const chessBackToLobbyBtn = document.getElementById('chess-back-to-lobby-btn');
+
+const playBomberBtn = document.getElementById('play-bomber-btn');
+const bomberBackToLobbyBtn = document.getElementById('bomber-back-to-lobby-btn');
 
 const brandHomeBtn = document.getElementById('brand-home-btn');
 const soundToggleBtn = document.getElementById('sound-toggle-btn');
@@ -48,15 +53,18 @@ function updateTopbarStatus() {
 const caroController = new CaroController({ onToast: showToast });
 const shooterController = new ShooterController({ onToast: showToast });
 const chessController = new ChessController({ onToast: showToast });
+const bomberController = new BomberController({ onToast: showToast });
 
 function showLobby() {
   caroController.leaveOnlineRoom(true);
   shooterController.leaveOnlineRoom(true);
   chessController.leaveOnlineRoom(true);
+  bomberController.leaveOnlineRoom(true);
   document.body.classList.remove('is-playing-game');
   caroView.hidden = true;
   shooterView.hidden = true;
   chessView.hidden = true;
+  bomberView.hidden = true;
   lobbyView.hidden = false;
   window.scrollTo({ top: 0 });
 }
@@ -64,9 +72,11 @@ function showLobby() {
 function showCaro() {
   shooterController.leaveOnlineRoom(true);
   chessController.leaveOnlineRoom(true);
+  bomberController.leaveOnlineRoom(true);
   lobbyView.hidden = true;
   shooterView.hidden = true;
   chessView.hidden = true;
+  bomberView.hidden = true;
   caroView.hidden = false;
   caroController.openSetupScreen();
   window.scrollTo({ top: 0 });
@@ -75,9 +85,11 @@ function showCaro() {
 function showShooter() {
   caroController.leaveOnlineRoom(true);
   chessController.leaveOnlineRoom(true);
+  bomberController.leaveOnlineRoom(true);
   lobbyView.hidden = true;
   caroView.hidden = true;
   chessView.hidden = true;
+  bomberView.hidden = true;
   shooterView.hidden = false;
   shooterController.openSetupScreen();
   window.scrollTo({ top: 0 });
@@ -86,11 +98,26 @@ function showShooter() {
 function showChess() {
   caroController.leaveOnlineRoom(true);
   shooterController.leaveOnlineRoom(true);
+  bomberController.leaveOnlineRoom(true);
   lobbyView.hidden = true;
   caroView.hidden = true;
   shooterView.hidden = true;
+  bomberView.hidden = true;
   chessView.hidden = false;
   chessController.openSetupScreen();
+  window.scrollTo({ top: 0 });
+}
+
+function showBomber() {
+  caroController.leaveOnlineRoom(true);
+  shooterController.leaveOnlineRoom(true);
+  chessController.leaveOnlineRoom(true);
+  lobbyView.hidden = true;
+  caroView.hidden = true;
+  shooterView.hidden = true;
+  chessView.hidden = true;
+  bomberView.hidden = false;
+  bomberController.openSetupScreen();
   window.scrollTo({ top: 0 });
 }
 
@@ -111,6 +138,11 @@ playChessBtn?.addEventListener('click', () => {
   showChess();
 });
 
+playBomberBtn?.addEventListener('click', () => {
+  sound.playUiTap();
+  showBomber();
+});
+
 backToLobbyBtn?.addEventListener('click', () => {
   sound.playUiTap();
   showLobby();
@@ -122,6 +154,11 @@ shooterBackToLobbyBtn?.addEventListener('click', () => {
 });
 
 chessBackToLobbyBtn?.addEventListener('click', () => {
+  sound.playUiTap();
+  showLobby();
+});
+
+bomberBackToLobbyBtn?.addEventListener('click', () => {
   sound.playUiTap();
   showLobby();
 });
@@ -143,7 +180,7 @@ soundToggleBtn?.addEventListener('click', () => {
 
 updateTopbarStatus();
 
-// Deep-link invite support for Caro (?room=CODE), Shooter (?game=shooter&room=CODE), and Chess (?game=chess&room=CODE)
+// Deep-link invite support for Caro (?room=CODE), Shooter (?game=shooter&room=CODE), Chess (?game=chess&room=CODE), and Bomber (?game=bomber&room=CODE)
 const params = new URLSearchParams(window.location.search);
 const inviteRoom = params.get('room');
 const inviteGame = params.get('game');
@@ -154,6 +191,9 @@ if (inviteRoom) {
   } else if (inviteGame === 'chess') {
     showChess();
     chessController.joinRoomFromUrl(inviteRoom);
+  } else if (inviteGame === 'bomber') {
+    showBomber();
+    bomberController.joinRoomFromUrl(inviteRoom);
   } else {
     showCaro();
     caroController.joinRoomFromUrl(inviteRoom);
