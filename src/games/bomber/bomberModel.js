@@ -287,13 +287,14 @@ export class BomberModel {
     return this.grid[y]?.[x] ?? TILE_TYPES.HARD;
   }
 
-  setPlayerInput(playerId, { dx = 0, dy = 0, placeBomb = false } = {}) {
+  setPlayerInput(playerId, { dx = 0, dy = 0, placeBomb = false, preferAxis = null } = {}) {
     const id = String(playerId);
-    const prev = this._inputs.get(id) || { dx: 0, dy: 0, queuedBomb: false };
+    const prev = this._inputs.get(id) || { dx: 0, dy: 0, queuedBomb: false, preferAxis: null };
     this._inputs.set(id, {
       dx: clamp(Math.round(dx), -1, 1),
       dy: clamp(Math.round(dy), -1, 1),
       queuedBomb: prev.queuedBomb || Boolean(placeBomb),
+      preferAxis: preferAxis === 'x' || preferAxis === 'y' ? preferAxis : null,
     });
   }
 
@@ -376,9 +377,9 @@ export class BomberModel {
         }
       }
 
-      const { dx, dy } = inp;
+      const { dx, dy, preferAxis } = inp;
       if (dx !== 0 || dy !== 0) {
-        this._movePlayer(p, dx, dy, dtSec, events, true);
+        this._movePlayer(p, dx, dy, dtSec, events, true, preferAxis);
       }
     }
 
@@ -600,7 +601,7 @@ export class BomberModel {
    * Local client-side prediction for Online Guests using exact Host movement physics.
    * Mutates only `player.x`, `player.y`, `player.dir` (no timers, bombs, or eliminations).
    */
-  predictPlayerMove(playerId, { dx = 0, dy = 0 } = {}, rawDtMs = 16) {
+  predictPlayerMove(playerId, { dx = 0, dy = 0, preferAxis = null } = {}, rawDtMs = 16) {
     if (this.status !== 'playing') return null;
     const player = this.players.find((p) => p.id === String(playerId));
     if (!player || !player.alive) return null;
@@ -609,47 +610,48 @@ export class BomberModel {
     const cdx = clamp(Math.round(dx), -1, 1);
     const cdy = clamp(Math.round(dy), -1, 1);
     if (dtMs > 0 && (cdx !== 0 || cdy !== 0)) {
-      this._movePlayer(player, cdx, cdy, dtMs / 1000, null, false);
+      this._movePlayer(player, cdx, cdy, dtMs / 1000, null, false, preferAxis);
     }
 
     return { x: player.x, y: player.y, dir: player.dir };
   }
 
-  _pickCardinalAxis(player, dx, dy) {
+  /**
+   * Resolve a potentially diagonal input ({ dx, dy, preferAxis }) into a single
+   * non-oscillating cardinal direction for both local simulation and Online Guest sync.
+   */
+  resolveCardinalInput(playerId, { dx = 0, dy = 0, preferAxis = null } = {}) {
+    const cdx = clamp(Math.round(dx), -1, 1);
+    const cdy = clamp(Math.round(dy), -1, 1);
+    if (cdx === 0 || cdy === 0) return { dx: cdx, dy: cdy };
+    const player = this.players.find((p) => p.id === String(playerId));
+    if (!player || !player.alive) return { dx: cdx, dy: 0 };
+    const { mx, my } = this._pickCardinalAxis(player, cdx, cdy, preferAxis);
+    return { dx: mx, dy: my };
+  }
+
+  _pickCardinalAxis(player, dx, dy, preferAxis = null) {
     if (dx !== 0 && dy === 0) return { mx: dx, my: 0 };
     if (dy !== 0 && dx === 0) return { mx: 0, my: dy };
 
     const curX = Math.round(player.x);
     const curY = Math.round(player.y);
-    const offX = Math.abs(player.x - curX);
-    const offY = Math.abs(player.y - curY);
 
     const xOpen = !this._isTileBlockedForPlayer(curX + dx, curY, player.id);
     const yOpen = !this._isTileBlockedForPlayer(curX, curY + dy, player.id);
 
-    // Classic Boom Online pre-turn: if player holds 2 perpendicular keys (e.g. Right + Down),
-    // smoothly turn into the perpendicular axis as soon as its opening is aligned,
-    // otherwise keep gliding along the currently open corridor without dead-stopping!
-    const TURN_ALIGN_TOL = 0.28;
-    const isMovingHoriz = player.dir === 'left' || player.dir === 'right';
-    const isMovingVert = player.dir === 'up' || player.dir === 'down';
-
-    if (isMovingHoriz) {
-      if (yOpen && offX <= TURN_ALIGN_TOL) return { mx: 0, my: dy };
-      if (xOpen) return { mx: dx, my: 0 };
-      if (yOpen) return { mx: 0, my: dy };
-    } else if (isMovingVert) {
-      if (xOpen && offY <= TURN_ALIGN_TOL) return { mx: dx, my: 0 };
-      if (yOpen) return { mx: 0, my: dy };
-      if (xOpen) return { mx: dx, my: 0 };
-    }
-
+    // If only one axis is open, always take the open corridor!
     if (xOpen && !yOpen) return { mx: dx, my: 0 };
     if (yOpen && !xOpen) return { mx: 0, my: dy };
 
-    if (offY < offX - 0.02) return { mx: dx, my: 0 };
-    if (offX < offY - 0.02) return { mx: 0, my: dy };
-    return isMovingVert ? { mx: 0, my: dy } : { mx: dx, my: 0 };
+    // If both are open (intersection) or both blocked:
+    // 1. Honor the player's most recently pressed axis (preferAxis) — NEVER oscillates!
+    if (preferAxis === 'x') return { mx: dx, my: 0 };
+    if (preferAxis === 'y') return { mx: 0, my: dy };
+
+    // 2. Fallback (e.g. without preferAxis): stick to current facing axis — NEVER flips back & forth!
+    if (player.dir === 'up' || player.dir === 'down') return { mx: 0, my: dy };
+    return { mx: dx, my: 0 };
   }
 
   _findOpenCornerSlide(curX, curY, dirX, dirY, player) {
@@ -678,8 +680,8 @@ export class BomberModel {
     return candidates[0] || null;
   }
 
-  _movePlayer(player, rawDx, rawDy, dtSec, events = null, allowKick = true) {
-    const { mx: dx, my: dy } = this._pickCardinalAxis(player, rawDx, rawDy);
+  _movePlayer(player, rawDx, rawDy, dtSec, events = null, allowKick = true, preferAxis = null) {
+    const { mx: dx, my: dy } = this._pickCardinalAxis(player, rawDx, rawDy, preferAxis);
     if (dx === 0 && dy === 0) return;
 
     if (dx !== 0) {

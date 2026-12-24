@@ -282,23 +282,34 @@ export class BomberController {
 
   _getCurrentDirectionVector() {
     if (this.touchDir) {
-      if (this.touchDir === 'up') return { dx: 0, dy: -1 };
-      if (this.touchDir === 'down') return { dx: 0, dy: 1 };
-      if (this.touchDir === 'left') return { dx: -1, dy: 0 };
-      if (this.touchDir === 'right') return { dx: 1, dy: 0 };
+      if (this.touchDir === 'up') return { dx: 0, dy: -1, preferAxis: 'y' };
+      if (this.touchDir === 'down') return { dx: 0, dy: 1, preferAxis: 'y' };
+      if (this.touchDir === 'left') return { dx: -1, dy: 0, preferAxis: 'x' };
+      if (this.touchDir === 'right') return { dx: 1, dy: 0, preferAxis: 'x' };
     }
 
-    // Support smooth 2-key corner pre-turning (e.g. holding D + S glides around corners seamlessly)
+    // Support smooth 2-key corner pre-turning with zero oscillation:
+    // preserve both held axes and mark the most recently pressed axis as `preferAxis`.
     let dx = 0;
     let dy = 0;
+    let preferAxis = null;
     for (let i = 0; i < this.pressedDirs.length; i += 1) {
       const d = this.pressedDirs[i];
-      if (d === 'left') dx = -1;
-      else if (d === 'right') dx = 1;
-      else if (d === 'up') dy = -1;
-      else if (d === 'down') dy = 1;
+      if (d === 'left') {
+        dx = -1;
+        preferAxis = 'x';
+      } else if (d === 'right') {
+        dx = 1;
+        preferAxis = 'x';
+      } else if (d === 'up') {
+        dy = -1;
+        preferAxis = 'y';
+      } else if (d === 'down') {
+        dy = 1;
+        preferAxis = 'y';
+      }
     }
-    return { dx, dy };
+    return { dx, dy, preferAxis };
   }
 
   _stopLoop() {
@@ -489,7 +500,12 @@ export class BomberController {
       this.pendingPlaceBomb = false;
 
       if (myUid) {
-        this.model.setPlayerInput(myUid, { dx: dir.dx, dy: dir.dy, placeBomb });
+        this.model.setPlayerInput(myUid, {
+          dx: dir.dx,
+          dy: dir.dy,
+          preferAxis: dir.preferAxis,
+          placeBomb,
+        });
       }
 
       Object.entries(this.remoteInputs || {}).forEach(([uid, inp]) => {
@@ -545,7 +561,12 @@ export class BomberController {
     const placeBomb = this.pendingPlaceBomb;
     this.pendingPlaceBomb = false;
 
-    this.model.setPlayerInput('human', { dx: dir.dx, dy: dir.dy, placeBomb });
+    this.model.setPlayerInput('human', {
+      dx: dir.dx,
+      dy: dir.dy,
+      preferAxis: dir.preferAxis,
+      placeBomb,
+    });
 
     const preState = this.model.getState();
     if (preState.status === 'playing') {
@@ -587,13 +608,19 @@ export class BomberController {
       const dir = this._getCurrentDirectionVector();
       this.pendingPlaceBomb = false;
 
+      // Resolve diagonal 2-key input into a clean non-oscillating cardinal vector for Host
+      const resolvedDir =
+        myUid && dir.dx !== 0 && dir.dy !== 0
+          ? this.model.resolveCardinalInput(myUid, dir)
+          : { dx: dir.dx, dy: dir.dy };
+
       // Online Guest: immediately push any input change (P2P DataChannel <5ms, or non-blocking Firebase fallback)
-      const sig = `${dir.dx},${dir.dy},${this.localBombSeq}`;
+      const sig = `${resolvedDir.dx},${resolvedDir.dy},${this.localBombSeq}`;
       if (sig !== this.lastSentInputSig) {
         this.lastSentInputSig = sig;
         this.roomService.sendInput({
-          dx: dir.dx,
-          dy: dir.dy,
+          dx: resolvedDir.dx,
+          dy: resolvedDir.dy,
           bombSeq: this.localBombSeq,
         });
       }
