@@ -152,11 +152,14 @@ function showBattleship() {
   window.scrollTo({ top: 0 });
 }
 
-[playCaroBtn, heroPlayBtn].forEach((btn) => {
-  btn?.addEventListener('click', () => {
-    sound.playUiTap();
-    showCaro();
-  });
+playCaroBtn?.addEventListener('click', () => {
+  sound.playUiTap();
+  showCaro();
+});
+
+heroPlayBtn?.addEventListener('click', () => {
+  sound.playUiTap();
+  showBomber();
 });
 
 playShooterBtn?.addEventListener('click', () => {
