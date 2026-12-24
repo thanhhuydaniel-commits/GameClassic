@@ -10,12 +10,16 @@ import {
 } from 'firebase/database';
 import { ensureAnonymousUser, getFirebaseServices, isFirebaseConfigured } from '../../core/firebase.js';
 import { normalizeRoomCode, sanitizePlayerName } from '../../core/roomService.js';
+import { RtcStarMesh } from '../../core/rtcMesh.js';
 import { MAX_PLAYERS, MIN_PLAYERS, PLAYER_COLORS } from './bomberConstants.js';
 
 export { normalizeRoomCode, sanitizePlayerName };
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOT_PATH = 'bomberRooms';
+const FB_STATE_THROTTLE_MS = 90;
+const FB_INPUT_THROTTLE_MS = 45;
+const FULL_GRID_REFRESH_MS = 1000;
 
 function generateRoomCode() {
   let code = '';
@@ -26,22 +30,33 @@ function generateRoomCode() {
 }
 
 /**
- * BomberRoomService — Dedicated Firebase Realtime Database service for Boom Arena (`bomberRooms/$roomId`).
- * Host-authoritative architecture (2–4 players), exclusive color claiming via `usedColors/$colorId`,
- * real-time input sync (`inputs/$uid`) & compact state snapshots (`state`), and unanimous N/N rematch voting.
+ * BomberRoomService — Dedicated Firebase RTDB + WebRTC P2P Star-Mesh service for Boom Arena (`bomberRooms/$roomId`).
+ * P2P DataChannel handles 30Hz state snapshots & instant (<5ms) Guest inputs;
+ * Firebase RTDB handles signaling, lobby/config/rematch, and non-blocking automatic fallback.
  */
 export class BomberRoomService {
   constructor() {
     this.activeRoomCode = null;
     this.myUid = null;
+    this.hostUid = null;
     this.isHost = false;
     this.myColor = null;
     this.unsubscribers = [];
     this.disconnectRefs = [];
-    this._stateWriteInFlight = false;
-    this._pendingStateSnapshot = null;
-    this._inputWriteInFlight = false;
-    this._pendingInput = null;
+    this.rtcMesh = null;
+
+    this._onInputsUpdate = null;
+    this._onStateUpdate = null;
+    this._onNetworkStatusChange = null;
+    this._latestInputs = {};
+    this._lastSentGrid = '';
+    this._lastFullGridSentAt = 0;
+    this._lastReceivedGrid = '';
+    this._lastFbStateAt = 0;
+    this._lastFbStatus = '';
+    this._lastFbSet = 0;
+    this._lastFbInputAt = 0;
+    this._lastInputKey = '';
   }
 
   isAvailable() {
@@ -54,6 +69,68 @@ export class BomberRoomService {
       throw new Error('Chưa cấu hình Firebase (.env).');
     }
     return services.db;
+  }
+
+  getNetworkStatus() {
+    if (!this.rtcMesh) {
+      return {
+        mode: 'firebase',
+        connectedPeers: 0,
+        totalPeers: 0,
+        rttMs: null,
+        allPeersP2P: false,
+      };
+    }
+    return this.rtcMesh.getStatus();
+  }
+
+  _initRtcMesh(roomCode) {
+    if (this.rtcMesh || !this.myUid || !roomCode) return;
+    const db = this._requireDb();
+    this.rtcMesh = new RtcStarMesh({
+      db,
+      rtcBasePath: `${ROOT_PATH}/${roomCode}/rtc`,
+      myUid: this.myUid,
+      isHost: this.isHost,
+      hostUid: this.hostUid,
+      onMessage: (fromUid, msg) => this._handleRtcMessage(fromUid, msg),
+      onStatusChange: (status) => {
+        if (this._onNetworkStatusChange) this._onNetworkStatusChange(status);
+      },
+    });
+    this.rtcMesh.start();
+  }
+
+  _handleRtcMessage(fromUid, msg) {
+    if (!msg || typeof msg !== 'object') return;
+
+    if (this.isHost && msg.t === 'input') {
+      const uid = fromUid;
+      const prev = this._latestInputs[uid];
+      const nextSeq = Math.max(prev?.bombSeq || 0, Math.floor(Number(msg.bombSeq) || 0));
+      this._latestInputs[uid] = {
+        dx: Math.max(-1, Math.min(1, Math.round(Number(msg.dx) || 0))),
+        dy: Math.max(-1, Math.min(1, Math.round(Number(msg.dy) || 0))),
+        bombSeq: nextSeq,
+        ts: Date.now(),
+      };
+      if (this._onInputsUpdate) {
+        this._onInputsUpdate({ ...this._latestInputs });
+      }
+      return;
+    }
+
+    if (!this.isHost && msg.t === 'state' && msg.s) {
+      const snap = { ...msg.s };
+      if (typeof snap.grid === 'string' && snap.grid.length > 0) {
+        this._lastReceivedGrid = snap.grid;
+      } else if (this._lastReceivedGrid) {
+        snap.grid = this._lastReceivedGrid;
+      }
+      if (this._onStateUpdate) {
+        this._onStateUpdate(snap);
+      }
+    }
   }
 
   async createRoom({ playerName, colorId, duration = 90, totalSets = 3, mapMode = 'random' } = {}) {
@@ -109,6 +186,7 @@ export class BomberRoomService {
 
     this.activeRoomCode = roomCode;
     this.myUid = user.uid;
+    this.hostUid = user.uid;
     this.isHost = true;
     this.myColor = safeColor;
 
@@ -139,6 +217,7 @@ export class BomberRoomService {
     if (existingPlayers[user.uid]) {
       this.activeRoomCode = roomCode;
       this.myUid = user.uid;
+      this.hostUid = data.hostUid;
       this.isHost = data.hostUid === user.uid;
       this.myColor = existingPlayers[user.uid].color;
       return { roomCode, uid: user.uid, isHost: this.isHost, colorId: this.myColor };
@@ -196,6 +275,7 @@ export class BomberRoomService {
 
     this.activeRoomCode = roomCode;
     this.myUid = user.uid;
+    this.hostUid = data.hostUid;
     this.isHost = data.hostUid === user.uid;
     this.myColor = claimedColor;
 
@@ -271,6 +351,10 @@ export class BomberRoomService {
       throw new Error('Tất cả người chơi phải bấm Sẵn sàng trước khi bắt đầu.');
     }
 
+    this._latestInputs = {};
+    this._lastSentGrid = '';
+    this._lastFullGridSentAt = 0;
+
     const base = `${ROOT_PATH}/${this.activeRoomCode}`;
     const updates = {
       [`${base}/status`]: 'playing',
@@ -279,72 +363,108 @@ export class BomberRoomService {
     };
     if (initialSnapshot) {
       updates[`${base}/state`] = initialSnapshot;
+      this._lastSentGrid = initialSnapshot.grid || '';
+      this._lastFullGridSentAt = Date.now();
+      this._lastFbStatus = initialSnapshot.status || 'playing';
+      this._lastFbSet = initialSnapshot.currentSet || 1;
+      if (this.rtcMesh) {
+        this.rtcMesh.broadcast({ t: 'state', s: initialSnapshot });
+      }
     }
     await update(ref(db), updates);
   }
 
+  /**
+   * Sends Guest movement/bomb input.
+   * Uses P2P DataChannel immediately (<5ms) when open; otherwise non-blocking Firebase fallback.
+   */
   sendInput({ dx = 0, dy = 0, bombSeq = 0 } = {}) {
     if (!this.activeRoomCode || !this.myUid) return Promise.resolve();
     const clampedDx = Math.max(-1, Math.min(1, Math.round(dx)));
     const clampedDy = Math.max(-1, Math.min(1, Math.round(dy)));
     const cleanSeq = Math.max(0, Math.floor(bombSeq));
-    const prevSeq = this._pendingInput ? this._pendingInput.bombSeq : 0;
-    this._pendingInput = {
+
+    // Fast path: WebRTC P2P DataChannel (<5ms, zero Firebase latency)
+    if (!this.isHost && this.rtcMesh?.sendToHost({
+      t: 'input',
       dx: clampedDx,
       dy: clampedDy,
-      bombSeq: Math.max(prevSeq, cleanSeq),
-    };
-    if (this._inputWriteInFlight) return Promise.resolve();
-    return this._flushInputQueue();
-  }
-
-  async _flushInputQueue() {
-    this._inputWriteInFlight = true;
-    try {
-      while (this._pendingInput && this.activeRoomCode && this.myUid) {
-        const nextInp = this._pendingInput;
-        this._pendingInput = null;
-        const db = this._requireDb();
-        await set(ref(db, `${ROOT_PATH}/${this.activeRoomCode}/inputs/${this.myUid}`), {
-          dx: nextInp.dx,
-          dy: nextInp.dy,
-          bombSeq: nextInp.bombSeq,
-          ts: Date.now(),
-        });
-      }
-    } catch {
-      // Ignore transient network errors
-    } finally {
-      this._inputWriteInFlight = false;
+      bombSeq: cleanSeq,
+      ts: Date.now(),
+    })) {
+      return Promise.resolve();
     }
+
+    // Fallback path: non-blocking fire-and-forget Firebase write (no await bottleneck!)
+    const now = Date.now();
+    const key = `${clampedDx},${clampedDy},${cleanSeq}`;
+    const changed = key !== this._lastInputKey;
+    if (!changed && now - this._lastFbInputAt < FB_INPUT_THROTTLE_MS) {
+      return Promise.resolve();
+    }
+    this._lastInputKey = key;
+    this._lastFbInputAt = now;
+
+    const db = this._requireDb();
+    set(ref(db, `${ROOT_PATH}/${this.activeRoomCode}/inputs/${this.myUid}`), {
+      dx: clampedDx,
+      dy: clampedDy,
+      bombSeq: cleanSeq,
+      ts: now,
+    }).catch(() => {});
+
+    return Promise.resolve();
   }
 
-  publishState(snapshot) {
+  /**
+   * Host publishes simulation snapshot at 30Hz.
+   * Sends ultra-compact delta packet over P2P DataChannel; uses non-blocking throttled Firebase
+   * fallback ONLY when any guest isn't on P2P or on critical status/round transitions.
+   */
+  publishState(snapshot, { forceFirebase = false } = {}) {
     if (!this.activeRoomCode || !this.isHost || !snapshot) return Promise.resolve();
-    this._pendingStateSnapshot = snapshot;
-    if (this._stateWriteInFlight) return Promise.resolve();
-    return this._flushStateQueue();
-  }
+    const now = Date.now();
 
-  async _flushStateQueue() {
-    this._stateWriteInFlight = true;
-    try {
-      while (this._pendingStateSnapshot && this.activeRoomCode && this.isHost) {
-        const nextSnap = this._pendingStateSnapshot;
-        this._pendingStateSnapshot = null;
-        const db = this._requireDb();
-        const base = `${ROOT_PATH}/${this.activeRoomCode}`;
-        await update(ref(db), {
-          [`${base}/state`]: nextSnap,
-          [`${base}/status`]: nextSnap.status,
-          [`${base}/currentSet`]: nextSnap.currentSet,
-        });
+    // 1. P2P broadcast (30Hz, omit unchanged grid except periodic 1s full-grid refresh)
+    let p2pResult = { sentCount: 0, totalPeers: 0, allSent: false };
+    if (this.rtcMesh) {
+      const needFullGrid =
+        forceFirebase ||
+        snapshot.grid !== this._lastSentGrid ||
+        now - this._lastFullGridSentAt >= FULL_GRID_REFRESH_MS;
+
+      let p2pSnap = snapshot;
+      if (!needFullGrid) {
+        const { grid, ...rest } = snapshot;
+        p2pSnap = rest;
+      } else {
+        this._lastSentGrid = snapshot.grid || '';
+        this._lastFullGridSentAt = now;
       }
-    } catch {
-      // Ignore transient sync errors
-    } finally {
-      this._stateWriteInFlight = false;
+      p2pResult = this.rtcMesh.broadcast({ t: 'state', s: p2pSnap });
     }
+
+    // 2. Non-blocking Firebase fallback (never await-blocks the Host tick loop!)
+    const statusChanged = snapshot.status !== this._lastFbStatus || snapshot.currentSet !== this._lastFbSet;
+    const needFirebaseFallback =
+      forceFirebase ||
+      statusChanged ||
+      (!p2pResult.allSent && now - this._lastFbStateAt >= FB_STATE_THROTTLE_MS);
+
+    if (needFirebaseFallback) {
+      this._lastFbStateAt = now;
+      this._lastFbStatus = snapshot.status;
+      this._lastFbSet = snapshot.currentSet;
+      const db = this._requireDb();
+      const base = `${ROOT_PATH}/${this.activeRoomCode}`;
+      update(ref(db), {
+        [`${base}/state`]: snapshot,
+        [`${base}/status`]: snapshot.status,
+        [`${base}/currentSet`]: snapshot.currentSet,
+      }).catch(() => {});
+    }
+
+    return Promise.resolve();
   }
 
   async updatePlayerStats(statsByUid = {}) {
@@ -374,6 +494,10 @@ export class BomberRoomService {
 
   async startRematch({ matchSeq, initialSnapshot, playerUids = [] }) {
     if (!this.activeRoomCode || !this.isHost) return;
+    this._latestInputs = {};
+    this._lastSentGrid = '';
+    this._lastFullGridSentAt = 0;
+
     const db = this._requireDb();
     const base = `${ROOT_PATH}/${this.activeRoomCode}`;
     const updates = {
@@ -384,6 +508,13 @@ export class BomberRoomService {
     };
     if (initialSnapshot) {
       updates[`${base}/state`] = initialSnapshot;
+      this._lastSentGrid = initialSnapshot.grid || '';
+      this._lastFullGridSentAt = Date.now();
+      this._lastFbStatus = initialSnapshot.status || 'playing';
+      this._lastFbSet = initialSnapshot.currentSet || 1;
+      if (this.rtcMesh) {
+        this.rtcMesh.broadcast({ t: 'state', s: initialSnapshot });
+      }
     }
     playerUids.forEach((uid) => {
       updates[`${base}/players/${uid}/wins`] = 0;
@@ -394,83 +525,60 @@ export class BomberRoomService {
     await update(ref(db), updates);
   }
 
-  subscribeRoom(roomCode, { onRoomUpdate, onInputsUpdate, onStateUpdate, onRoomDeleted } = {}) {
+  subscribeRoom(roomCode, { onRoomUpdate, onInputsUpdate, onStateUpdate, onRoomDeleted, onNetworkStatusChange } = {}) {
     const db = this._requireDb();
     this._clearListeners();
 
-    const base = `${ROOT_PATH}/${roomCode}`;
-    let roomAlive = true;
-    const meta = {
-      hostUid: null,
-      status: 'waiting',
-      matchSeq: 1,
-      config: { duration: 90, totalSets: 3, mapMode: 'random' },
-      usedColors: {},
-      players: {},
-    };
-    let emitScheduled = false;
-    const emitMeta = () => {
-      if (!roomAlive || !onRoomUpdate || emitScheduled) return;
-      emitScheduled = true;
-      queueMicrotask(() => {
-        emitScheduled = false;
-        if (roomAlive && onRoomUpdate) {
-          onRoomUpdate({ ...meta });
-        }
-      });
-    };
+    this._onInputsUpdate = onInputsUpdate || null;
+    this._onStateUpdate = onStateUpdate || null;
+    this._onNetworkStatusChange = onNetworkStatusChange || null;
+    this._initRtcMesh(roomCode);
 
-    // Listen to hostUid for room existence/deletion (tiny leaf — never fires on 50ms state ticks)
-    const unsubHost = onValue(ref(db, `${base}/hostUid`), (snap) => {
+    const roomRef = ref(db, `${ROOT_PATH}/${roomCode}`);
+    const unsubRoom = onValue(roomRef, (snap) => {
       if (!snap.exists()) {
-        roomAlive = false;
         if (onRoomDeleted) onRoomDeleted();
         return;
       }
-      meta.hostUid = snap.val();
-      emitMeta();
+      const data = snap.val();
+      if (this.isHost && this.rtcMesh) {
+        const guestUids = Object.keys(data.players || {}).filter((uid) => uid !== this.myUid);
+        this.rtcMesh.syncPeers(guestUids);
+      }
+      if (onRoomUpdate) onRoomUpdate(data);
     });
-    this.unsubscribers.push(unsubHost);
-
-    const unsubStatus = onValue(ref(db, `${base}/status`), (snap) => {
-      if (!roomAlive || !snap.exists()) return;
-      meta.status = snap.val();
-      emitMeta();
-    });
-    const unsubMatchSeq = onValue(ref(db, `${base}/matchSeq`), (snap) => {
-      if (!roomAlive || !snap.exists()) return;
-      meta.matchSeq = snap.val();
-      emitMeta();
-    });
-    const unsubConfig = onValue(ref(db, `${base}/config`), (snap) => {
-      if (!roomAlive || !snap.exists()) return;
-      meta.config = snap.val();
-      emitMeta();
-    });
-    const unsubColors = onValue(ref(db, `${base}/usedColors`), (snap) => {
-      if (!roomAlive) return;
-      meta.usedColors = snap.exists() ? snap.val() : {};
-      emitMeta();
-    });
-    const unsubPlayers = onValue(ref(db, `${base}/players`), (snap) => {
-      if (!roomAlive) return;
-      meta.players = snap.exists() ? snap.val() : {};
-      emitMeta();
-    });
-    this.unsubscribers.push(unsubStatus, unsubMatchSeq, unsubConfig, unsubColors, unsubPlayers);
+    this.unsubscribers.push(unsubRoom);
 
     if (onInputsUpdate) {
-      const unsubInputs = onValue(ref(db, `${base}/inputs`), (snap) => {
-        if (!roomAlive) return;
-        onInputsUpdate(snap.exists() ? snap.val() : {});
+      const unsubInputs = onValue(ref(db, `${ROOT_PATH}/${roomCode}/inputs`), (snap) => {
+        const fbInputs = snap.exists() ? snap.val() : {};
+        // Merge Firebase fallback inputs with P2P inputs (keep newer/higher bombSeq)
+        Object.entries(fbInputs).forEach(([uid, inp]) => {
+          if (!inp) return;
+          if (this.rtcMesh?.isPeerOpen(uid)) return; // Prefer real-time P2P when open
+          const prev = this._latestInputs[uid];
+          this._latestInputs[uid] = {
+            ...inp,
+            bombSeq: Math.max(prev?.bombSeq || 0, inp.bombSeq || 0),
+          };
+        });
+        // Remove disconnected players
+        Object.keys(this._latestInputs).forEach((uid) => {
+          if (!fbInputs[uid] && !this.rtcMesh?.isPeerOpen(uid)) {
+            delete this._latestInputs[uid];
+          }
+        });
+        onInputsUpdate({ ...this._latestInputs });
       });
       this.unsubscribers.push(unsubInputs);
     }
 
     if (onStateUpdate) {
-      const unsubState = onValue(ref(db, `${base}/state`), (snap) => {
-        if (!roomAlive) return;
-        if (snap.exists()) onStateUpdate(snap.val());
+      const unsubState = onValue(ref(db, `${ROOT_PATH}/${roomCode}/state`), (snap) => {
+        if (!snap.exists()) return;
+        const val = snap.val();
+        if (val?.grid) this._lastReceivedGrid = val.grid;
+        onStateUpdate(val);
       });
       this.unsubscribers.push(unsubState);
     }
@@ -478,8 +586,20 @@ export class BomberRoomService {
 
   async leaveRoom() {
     this._clearListeners();
-    this._pendingStateSnapshot = null;
-    this._pendingInput = null;
+    if (this.rtcMesh) {
+      this.rtcMesh.destroy();
+      this.rtcMesh = null;
+    }
+    this._onInputsUpdate = null;
+    this._onStateUpdate = null;
+    this._onNetworkStatusChange = null;
+    this._latestInputs = {};
+    this._lastSentGrid = '';
+    this._lastReceivedGrid = '';
+    this._lastFbStateAt = 0;
+    this._lastFbInputAt = 0;
+    this._lastInputKey = '';
+
     for (const dRef of this.disconnectRefs) {
       try {
         await dRef.cancel();
@@ -508,6 +628,7 @@ export class BomberRoomService {
     }
 
     this.activeRoomCode = null;
+    this.hostUid = null;
     this.isHost = false;
     this.myColor = null;
   }

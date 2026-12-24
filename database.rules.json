@@ -210,6 +210,47 @@
             "$other": { ".validate": false }
           }
         },
+        "rtc": {
+          ".write": "auth != null && !newData.exists() && data.parent().child('hostUid').val() === auth.uid",
+          "$guestUid": {
+            ".write": "auth != null && !newData.exists() && ($guestUid === auth.uid || data.parent().parent().child('hostUid').val() === auth.uid)",
+            "offer": {
+              ".write": "auth != null && data.parent().parent().parent().child('hostUid').val() === auth.uid && data.parent().parent().parent().child('players').child($guestUid).exists() && $guestUid !== auth.uid",
+              ".validate": "newData.hasChildren(['sdp', 'ts'])",
+              "sdp": { ".validate": "newData.isString() && newData.val().length <= 8192" },
+              "ts": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            },
+            "answer": {
+              ".write": "auth != null && $guestUid === auth.uid && data.parent().parent().parent().child('players').child($guestUid).exists() && data.parent().parent().parent().child('hostUid').val() !== auth.uid",
+              ".validate": "newData.hasChildren(['sdp', 'ts'])",
+              "sdp": { ".validate": "newData.isString() && newData.val().length <= 8192" },
+              "ts": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            },
+            "hostIce": {
+              "$candId": {
+                ".write": "auth != null && data.parent().parent().parent().parent().child('hostUid').val() === auth.uid && data.parent().parent().parent().parent().child('players').child($guestUid).exists()",
+                ".validate": "newData.hasChildren(['candidate', 'sdpMid', 'sdpMLineIndex'])",
+                "candidate": { ".validate": "newData.isString() && newData.val().length <= 1024" },
+                "sdpMid": { ".validate": "newData.isString() && newData.val().length <= 64" },
+                "sdpMLineIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16 && newData.val() % 1 === 0" },
+                "$other": { ".validate": false }
+              }
+            },
+            "guestIce": {
+              "$candId": {
+                ".write": "auth != null && $guestUid === auth.uid && data.parent().parent().parent().parent().child('players').child($guestUid).exists()",
+                ".validate": "newData.hasChildren(['candidate', 'sdpMid', 'sdpMLineIndex'])",
+                "candidate": { ".validate": "newData.isString() && newData.val().length <= 1024" },
+                "sdpMid": { ".validate": "newData.isString() && newData.val().length <= 64" },
+                "sdpMLineIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16 && newData.val() % 1 === 0" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
         "$other": { ".validate": false }
       }
     },
@@ -416,6 +457,47 @@
           "powerupsJson": { ".validate": "newData.isString() && newData.val().length <= 4096" },
           "tickSeq": { ".validate": "newData.isNumber() && newData.val() >= 0" },
           "$other": { ".validate": false }
+        },
+        "rtc": {
+          ".write": "auth != null && !newData.exists() && data.parent().child('hostUid').val() === auth.uid",
+          "$guestUid": {
+            ".write": "auth != null && !newData.exists() && ($guestUid === auth.uid || data.parent().parent().child('hostUid').val() === auth.uid)",
+            "offer": {
+              ".write": "auth != null && data.parent().parent().parent().child('hostUid').val() === auth.uid && data.parent().parent().parent().child('players').child($guestUid).exists() && $guestUid !== auth.uid",
+              ".validate": "newData.hasChildren(['sdp', 'ts'])",
+              "sdp": { ".validate": "newData.isString() && newData.val().length <= 8192" },
+              "ts": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            },
+            "answer": {
+              ".write": "auth != null && $guestUid === auth.uid && data.parent().parent().parent().child('players').child($guestUid).exists() && data.parent().parent().parent().child('hostUid').val() !== auth.uid",
+              ".validate": "newData.hasChildren(['sdp', 'ts'])",
+              "sdp": { ".validate": "newData.isString() && newData.val().length <= 8192" },
+              "ts": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            },
+            "hostIce": {
+              "$candId": {
+                ".write": "auth != null && data.parent().parent().parent().parent().child('hostUid').val() === auth.uid && data.parent().parent().parent().parent().child('players').child($guestUid).exists()",
+                ".validate": "newData.hasChildren(['candidate', 'sdpMid', 'sdpMLineIndex'])",
+                "candidate": { ".validate": "newData.isString() && newData.val().length <= 1024" },
+                "sdpMid": { ".validate": "newData.isString() && newData.val().length <= 64" },
+                "sdpMLineIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16 && newData.val() % 1 === 0" },
+                "$other": { ".validate": false }
+              }
+            },
+            "guestIce": {
+              "$candId": {
+                ".write": "auth != null && $guestUid === auth.uid && data.parent().parent().parent().parent().child('players').child($guestUid).exists()",
+                ".validate": "newData.hasChildren(['candidate', 'sdpMid', 'sdpMLineIndex'])",
+                "candidate": { ".validate": "newData.isString() && newData.val().length <= 1024" },
+                "sdpMid": { ".validate": "newData.isString() && newData.val().length <= 64" },
+                "sdpMLineIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16 && newData.val() % 1 === 0" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
         },
         "$other": { ".validate": false }
       }

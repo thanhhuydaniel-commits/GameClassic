@@ -1,0 +1,574 @@
+import {
+  ref,
+  set,
+  push,
+  remove,
+  onValue,
+  onChildAdded,
+  onDisconnect,
+} from 'firebase/database';
+
+export const RTC_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+const DATA_CHANNEL_LABEL = 'game-fast';
+const DATA_CHANNEL_OPTIONS = {
+  ordered: false,
+  maxRetransmits: 0,
+};
+
+function createFirebaseSignalAdapter(db) {
+  return {
+    set(path, value) {
+      return set(ref(db, path), value).catch(() => {});
+    },
+    push(path, value) {
+      return push(ref(db, path), value).catch(() => {});
+    },
+    remove(path) {
+      return remove(ref(db, path)).catch(() => {});
+    },
+    onValue(path, cb) {
+      return onValue(ref(db, path), (snap) => cb(snap.exists() ? snap.val() : null));
+    },
+    onChildAdded(path, cb) {
+      return onChildAdded(ref(db, path), (snap) => {
+        if (snap.exists()) cb(snap.val(), snap.key);
+      });
+    },
+    onDisconnectRemove(path) {
+      const dRef = onDisconnect(ref(db, path));
+      dRef.remove().catch(() => {});
+      return dRef;
+    },
+  };
+}
+
+/**
+ * RtcStarMesh — Star-Topology WebRTC DataChannel manager (Host <-> each Guest, 2–6 players).
+ * Uses Firebase Realtime Database solely for SDP/ICE signaling under `${rtcBasePath}/$guestUid`,
+ * provides unreliable low-latency DataChannel (`ordered: false, maxRetransmits: 0`),
+ * periodic RTT ping/pong measurement, and graceful auto-fallback to Firebase RTDB.
+ */
+export class RtcStarMesh {
+  constructor({
+    db = null,
+    signalAdapter = null,
+    rtcBasePath,
+    myUid,
+    isHost = false,
+    hostUid = null,
+    onMessage = null,
+    onStatusChange = null,
+    connectTimeoutMs = 4500,
+    pingIntervalMs = 2000,
+    PeerConnectionImpl = typeof globalThis !== 'undefined' ? globalThis.RTCPeerConnection : undefined,
+  }) {
+    this.signal = signalAdapter || (db ? createFirebaseSignalAdapter(db) : null);
+    this.rtcBasePath = rtcBasePath;
+    this.myUid = myUid;
+    this.isHost = Boolean(isHost);
+    this.hostUid = hostUid;
+    this.onMessage = onMessage;
+    this.onStatusChange = onStatusChange;
+    this.connectTimeoutMs = connectTimeoutMs;
+    this.pingIntervalMs = pingIntervalMs;
+    this.PeerConnectionImpl = PeerConnectionImpl;
+
+    this.supported = typeof this.PeerConnectionImpl === 'function' && Boolean(this.signal);
+    this.destroyed = false;
+    this.started = false;
+
+    /** @type {Map<string, any>} keyed by remoteUid (guestUid on Host, hostUid on Guest) */
+    this.peers = new Map();
+    this._pingTimer = null;
+    this._lastStatusKey = '';
+  }
+
+  start() {
+    if (this.destroyed || this.started) return;
+    this.started = true;
+
+    if (!this.supported) {
+      this._emitStatus();
+      return;
+    }
+
+    if (!this.isHost && this.myUid) {
+      this._startGuestPeer();
+    }
+
+    if (this.pingIntervalMs > 0) {
+      this._pingTimer = setInterval(() => this._sendPings(), this.pingIntervalMs);
+    }
+
+    this._emitStatus();
+  }
+
+  /**
+   * Host-only: synchronize connected peer slots with the current list of guest UIDs.
+   */
+  syncPeers(guestUids = []) {
+    if (this.destroyed || !this.isHost) return;
+    if (!this.started) this.start();
+    if (!this.supported) return;
+
+    const desired = new Set(guestUids.filter((uid) => uid && uid !== this.myUid));
+
+    // Close removed guests
+    for (const [uid] of this.peers) {
+      if (!desired.has(uid)) {
+        this._closePeer(uid, true);
+      }
+    }
+
+    // Open connections to new guests
+    for (const uid of desired) {
+      if (!this.peers.has(uid)) {
+        this._startHostPeer(uid);
+      }
+    }
+
+    this._emitStatus();
+  }
+
+  _startHostPeer(guestUid) {
+    const peerPath = `${this.rtcBasePath}/${guestUid}`;
+    const pc = new this.PeerConnectionImpl({ iceServers: RTC_ICE_SERVERS });
+    const channel = pc.createDataChannel(DATA_CHANNEL_LABEL, DATA_CHANNEL_OPTIONS);
+
+    const peer = {
+      uid: guestUid,
+      pc,
+      channel,
+      state: 'connecting',
+      remoteDescSet: false,
+      pendingIce: [],
+      unsubs: [],
+      disconnectRef: null,
+      timeoutId: null,
+      rttMs: null,
+    };
+
+    this.peers.set(guestUid, peer);
+    this._wireDataChannel(peer, channel);
+    this._wirePeerLifecycle(peer);
+
+    pc.onicecandidate = (event) => {
+      if (this.destroyed || !event?.candidate?.candidate) return;
+      this.signal.push(`${peerPath}/hostIce`, {
+        candidate: String(event.candidate.candidate).slice(0, 1024),
+        sdpMid: String(event.candidate.sdpMid || '').slice(0, 64),
+        sdpMLineIndex: Number.isInteger(event.candidate.sdpMLineIndex)
+          ? Math.max(0, Math.min(16, event.candidate.sdpMLineIndex))
+          : 0,
+      });
+    };
+
+    // Listen for Guest answer
+    const unsubAnswer = this.signal.onValue(`${peerPath}/answer`, async (answer) => {
+      if (this.destroyed || !answer?.sdp || peer.remoteDescSet) return;
+      try {
+        await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+        peer.remoteDescSet = true;
+        await this._flushPendingIce(peer);
+      } catch {
+        // Ignore stale answer errors
+      }
+    });
+    peer.unsubs.push(unsubAnswer);
+
+    // Listen for Guest ICE candidates
+    const unsubIce = this.signal.onChildAdded(`${peerPath}/guestIce`, (cand) => {
+      this._handleRemoteIce(peer, cand);
+    });
+    peer.unsubs.push(unsubIce);
+
+    // Create & publish offer
+    Promise.resolve()
+      .then(() => pc.createOffer())
+      .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+      .then((offer) => {
+        if (this.destroyed) return;
+        this.signal.set(`${peerPath}/offer`, {
+          sdp: String(offer.sdp || '').slice(0, 8192),
+          ts: Date.now(),
+        });
+      })
+      .catch(() => {
+        peer.state = 'failed';
+        this._emitStatus();
+      });
+  }
+
+  _startGuestPeer() {
+    const peerPath = `${this.rtcBasePath}/${this.myUid}`;
+    const pc = new this.PeerConnectionImpl({ iceServers: RTC_ICE_SERVERS });
+
+    const peer = {
+      uid: this.hostUid || 'host',
+      pc,
+      channel: null,
+      state: 'connecting',
+      remoteDescSet: false,
+      lastOfferTs: 0,
+      pendingIce: [],
+      unsubs: [],
+      disconnectRef: this.signal.onDisconnectRemove ? this.signal.onDisconnectRemove(peerPath) : null,
+      timeoutId: null,
+      rttMs: null,
+    };
+
+    this.peers.set(peer.uid, peer);
+    this._wirePeerLifecycle(peer);
+
+    pc.ondatachannel = (event) => {
+      if (this.destroyed || !event?.channel) return;
+      peer.channel = event.channel;
+      this._wireDataChannel(peer, event.channel);
+    };
+
+    pc.onicecandidate = (event) => {
+      if (this.destroyed || !event?.candidate?.candidate) return;
+      this.signal.push(`${peerPath}/guestIce`, {
+        candidate: String(event.candidate.candidate).slice(0, 1024),
+        sdpMid: String(event.candidate.sdpMid || '').slice(0, 64),
+        sdpMLineIndex: Number.isInteger(event.candidate.sdpMLineIndex)
+          ? Math.max(0, Math.min(16, event.candidate.sdpMLineIndex))
+          : 0,
+      });
+    };
+
+    // Listen for Host offer
+    const unsubOffer = this.signal.onValue(`${peerPath}/offer`, async (offer) => {
+      if (this.destroyed || !offer?.sdp) return;
+      if (peer.remoteDescSet || (offer.ts && offer.ts === peer.lastOfferTs)) return;
+      peer.lastOfferTs = offer.ts || Date.now();
+      try {
+        await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
+        peer.remoteDescSet = true;
+        await this._flushPendingIce(peer);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        if (!this.destroyed) {
+          this.signal.set(`${peerPath}/answer`, {
+            sdp: String(answer.sdp || '').slice(0, 8192),
+            ts: Date.now(),
+          });
+        }
+      } catch {
+        peer.state = 'failed';
+        this._emitStatus();
+      }
+    });
+    peer.unsubs.push(unsubOffer);
+
+    // Listen for Host ICE candidates
+    const unsubIce = this.signal.onChildAdded(`${peerPath}/hostIce`, (cand) => {
+      this._handleRemoteIce(peer, cand);
+    });
+    peer.unsubs.push(unsubIce);
+  }
+
+  _wirePeerLifecycle(peer) {
+    const { pc } = peer;
+
+    if (this.connectTimeoutMs > 0) {
+      peer.timeoutId = setTimeout(() => {
+        if (this.destroyed) return;
+        if (!peer.channel || peer.channel.readyState !== 'open') {
+          peer.state = 'timeout';
+          this._emitStatus();
+        }
+      }, this.connectTimeoutMs);
+    }
+
+    const onConnChange = () => {
+      if (this.destroyed) return;
+      const st = pc.connectionState || pc.iceConnectionState;
+      if (st === 'failed' || st === 'disconnected' || st === 'closed') {
+        peer.state = 'failed';
+        this._emitStatus();
+      }
+    };
+
+    pc.onconnectionstatechange = onConnChange;
+    pc.oniceconnectionstatechange = onConnChange;
+  }
+
+  _wireDataChannel(peer, channel) {
+    channel.onopen = () => {
+      if (this.destroyed) return;
+      if (peer.timeoutId) {
+        clearTimeout(peer.timeoutId);
+        peer.timeoutId = null;
+      }
+      peer.state = 'open';
+      this._emitStatus();
+      // Immediate initial ping to populate RTT quickly
+      this._sendPingToPeer(peer);
+    };
+
+    channel.onclose = () => {
+      if (this.destroyed) return;
+      peer.state = 'closed';
+      this._emitStatus();
+    };
+
+    channel.onerror = () => {
+      if (this.destroyed) return;
+      peer.state = 'failed';
+      this._emitStatus();
+    };
+
+    channel.onmessage = (event) => {
+      if (this.destroyed || !event?.data) return;
+      let msg = null;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+
+      // Handle internal RTT ping/pong
+      if (msg.__rtc === 'ping') {
+        this._rawSend(peer, { __rtc: 'pong', t: msg.t });
+        return;
+      }
+      if (msg.__rtc === 'pong' && typeof msg.t === 'number') {
+        const sample = Math.max(1, Math.min(999, Date.now() - msg.t));
+        peer.rttMs = peer.rttMs === null ? sample : Math.round(peer.rttMs * 0.65 + sample * 0.35);
+        this._emitStatus();
+        return;
+      }
+
+      if (this.onMessage) {
+        this.onMessage(peer.uid, msg);
+      }
+    };
+  }
+
+  async _handleRemoteIce(peer, cand) {
+    if (this.destroyed || !cand?.candidate) return;
+    const iceObj = {
+      candidate: cand.candidate,
+      sdpMid: cand.sdpMid || '',
+      sdpMLineIndex: Number.isInteger(cand.sdpMLineIndex) ? cand.sdpMLineIndex : 0,
+    };
+
+    if (!peer.remoteDescSet) {
+      peer.pendingIce.push(iceObj);
+      return;
+    }
+
+    try {
+      await peer.pc.addIceCandidate(iceObj);
+    } catch {
+      // Ignore late/invalid ICE candidates
+    }
+  }
+
+  async _flushPendingIce(peer) {
+    const queued = peer.pendingIce.splice(0, peer.pendingIce.length);
+    for (let i = 0; i < queued.length; i += 1) {
+      if (this.destroyed) return;
+      try {
+        await peer.pc.addIceCandidate(queued[i]);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  _sendPings() {
+    if (this.destroyed) return;
+    for (const [, peer] of this.peers) {
+      this._sendPingToPeer(peer);
+    }
+  }
+
+  _sendPingToPeer(peer) {
+    if (peer?.channel?.readyState === 'open') {
+      this._rawSend(peer, { __rtc: 'ping', t: Date.now() });
+    }
+  }
+
+  _rawSend(peer, payload) {
+    if (!peer?.channel || peer.channel.readyState !== 'open') return false;
+    try {
+      peer.channel.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  sendToHost(payload) {
+    if (this.destroyed || this.isHost) return false;
+    for (const [, peer] of this.peers) {
+      return this._rawSend(peer, payload);
+    }
+    return false;
+  }
+
+  sendToPeer(guestUid, payload) {
+    if (this.destroyed || !this.isHost) return false;
+    const peer = this.peers.get(guestUid);
+    return this._rawSend(peer, payload);
+  }
+
+  broadcast(payload) {
+    const totalPeers = this.peers.size;
+    if (this.destroyed || !this.isHost || totalPeers === 0) {
+      return { sentCount: 0, totalPeers, allSent: false };
+    }
+
+    let encoded = null;
+    let sentCount = 0;
+    for (const [, peer] of this.peers) {
+      if (peer.channel && peer.channel.readyState === 'open') {
+        if (encoded === null) {
+          encoded = JSON.stringify(payload);
+        }
+        try {
+          peer.channel.send(encoded);
+          sentCount += 1;
+        } catch {
+          // Skip broken channel
+        }
+      }
+    }
+
+    return {
+      sentCount,
+      totalPeers,
+      allSent: totalPeers > 0 && sentCount === totalPeers,
+    };
+  }
+
+  isPeerOpen(uid) {
+    const peer = this.peers.get(uid);
+    return Boolean(peer?.channel && peer.channel.readyState === 'open');
+  }
+
+  isP2PReady() {
+    if (this.destroyed) return false;
+    for (const [, peer] of this.peers) {
+      if (peer.channel && peer.channel.readyState === 'open') return true;
+    }
+    return false;
+  }
+
+  getStatus() {
+    if (!this.supported || this.destroyed) {
+      return {
+        mode: 'firebase',
+        connectedPeers: 0,
+        totalPeers: 0,
+        rttMs: null,
+        allPeersP2P: false,
+      };
+    }
+
+    const totalPeers = this.peers.size;
+    let connectedPeers = 0;
+    let hasConnecting = false;
+    let rttSum = 0;
+    let rttCount = 0;
+
+    for (const [, peer] of this.peers) {
+      if (peer.channel && peer.channel.readyState === 'open') {
+        connectedPeers += 1;
+        if (typeof peer.rttMs === 'number') {
+          rttSum += peer.rttMs;
+          rttCount += 1;
+        }
+      } else if (peer.state === 'connecting') {
+        hasConnecting = true;
+      }
+    }
+
+    let mode = 'firebase';
+    if (connectedPeers > 0) {
+      mode = 'p2p';
+    } else if (hasConnecting) {
+      mode = 'connecting';
+    }
+
+    return {
+      mode,
+      connectedPeers,
+      totalPeers,
+      rttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : null,
+      allPeersP2P: totalPeers > 0 && connectedPeers === totalPeers,
+    };
+  }
+
+  _emitStatus() {
+    if (!this.onStatusChange) return;
+    const status = this.getStatus();
+    const key = `${status.mode}|${status.connectedPeers}/${status.totalPeers}|${status.rttMs}`;
+    if (key === this._lastStatusKey) return;
+    this._lastStatusKey = key;
+    this.onStatusChange(status);
+  }
+
+  _closePeer(uid, removeSignal = false) {
+    const peer = this.peers.get(uid);
+    if (!peer) return;
+    this.peers.delete(uid);
+
+    if (peer.timeoutId) {
+      clearTimeout(peer.timeoutId);
+      peer.timeoutId = null;
+    }
+    peer.unsubs.forEach((unsub) => {
+      try {
+        unsub();
+      } catch {
+        // Ignore
+      }
+    });
+    if (peer.disconnectRef) {
+      try {
+        peer.disconnectRef.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+    try {
+      if (peer.channel) peer.channel.close();
+    } catch {
+      // Ignore
+    }
+    try {
+      if (peer.pc) peer.pc.close();
+    } catch {
+      // Ignore
+    }
+    if (removeSignal && this.signal && this.rtcBasePath) {
+      const targetUid = this.isHost ? uid : this.myUid;
+      if (targetUid) {
+        this.signal.remove(`${this.rtcBasePath}/${targetUid}`);
+      }
+    }
+  }
+
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this._pingTimer) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
+    for (const uid of Array.from(this.peers.keys())) {
+      this._closePeer(uid, true);
+    }
+    if (this.isHost && this.signal && this.rtcBasePath) {
+      this.signal.remove(this.rtcBasePath);
+    }
+  }
+}
