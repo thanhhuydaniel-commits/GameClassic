@@ -107,6 +107,7 @@ export class BomberView {
     // Play Arena HUD elements
     this.setBadgeEl = document.getElementById('bomber-set-badge');
     this.mapBadgeEl = document.getElementById('bomber-map-badge');
+    this.netBadgeEl = document.getElementById('bomber-net-badge');
     this.suddenBadgeEl = document.getElementById('bomber-sudden-badge');
     this.statBombsEl = document.getElementById('bomber-stat-bombs');
     this.statRangeEl = document.getElementById('bomber-stat-range');
@@ -454,6 +455,33 @@ export class BomberView {
         this.skillPierceEl?.classList.toggle('is-owned', hasPierce);
       }
     }
+  }
+
+  updateNetworkBadge(status, visible = true) {
+    if (!this.netBadgeEl) return;
+    if (!visible || !status) {
+      if (!this.netBadgeEl.hidden) this.netBadgeEl.hidden = true;
+      this._hudCache.netSig = '';
+      return;
+    }
+
+    const mode = status.mode || 'firebase';
+    const rtt = typeof status.rttMs === 'number' && Number.isFinite(status.rttMs) ? Math.round(status.rttMs) : null;
+    const label =
+      mode === 'p2p'
+        ? rtt !== null
+          ? `⚡ P2P ${rtt}ms`
+          : '⚡ P2P'
+        : mode === 'connecting'
+          ? '⏳ Đang nối'
+          : '☁ Relay';
+    const sig = `${mode}:${label}`;
+    if (this._hudCache.netSig === sig && !this.netBadgeEl.hidden) return;
+    this._hudCache.netSig = sig;
+
+    this.netBadgeEl.hidden = false;
+    this.netBadgeEl.textContent = label;
+    this.netBadgeEl.className = `net-badge net-badge--${mode}`;
   }
 
   renderLiveScores(rankedPlayers, myId) {

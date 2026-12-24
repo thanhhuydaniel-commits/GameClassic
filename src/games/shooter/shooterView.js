@@ -99,6 +99,7 @@ export class ShooterView {
 
     // Play Arena elements
     this.setBadgeEl = document.getElementById('shooter-set-badge');
+    this.netBadgeEl = document.getElementById('shooter-net-badge');
     this.timerEl = document.getElementById('shooter-timer');
     this.arenaStageEl = document.getElementById('shooter-arena-stage');
     this.arenaOverlayEl = document.getElementById('shooter-arena-overlay');
@@ -364,6 +365,29 @@ export class ShooterView {
     this.setBadgeEl.textContent = `Set ${currentSet}/${totalSets}`;
     this.timerEl.textContent = `${Math.max(0, Math.ceil(timeLeftSec))}s`;
     this.timerEl.classList.toggle('shooter-timer--urgent', timeLeftSec <= 5 && timeLeftSec > 0);
+  }
+
+  updateNetworkBadge(status, visible = true) {
+    if (!this.netBadgeEl) return;
+    if (!visible || !status) {
+      this.netBadgeEl.hidden = true;
+      return;
+    }
+
+    const mode = status.mode || 'firebase';
+    const rtt = typeof status.rttMs === 'number' && Number.isFinite(status.rttMs) ? Math.round(status.rttMs) : null;
+    const label =
+      mode === 'p2p'
+        ? rtt !== null
+          ? `⚡ P2P ${rtt}ms`
+          : '⚡ P2P'
+        : mode === 'connecting'
+          ? '⏳ Đang nối'
+          : '☁ Relay';
+
+    this.netBadgeEl.hidden = false;
+    this.netBadgeEl.textContent = label;
+    this.netBadgeEl.className = `net-badge net-badge--${mode}`;
   }
 
   renderLiveScores(rankedPlayers, myId) {

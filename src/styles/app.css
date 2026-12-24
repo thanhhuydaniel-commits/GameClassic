@@ -3023,6 +3023,34 @@
   font-size: 0.74rem;
 }
 
+.net-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow-xs);
+}
+
+.net-badge--p2p {
+  background: var(--mint);
+}
+
+.net-badge--connecting {
+  background: var(--yellow-soft);
+}
+
+.net-badge--firebase {
+  background: #e0f2fe;
+}
+
 .bomber-skill-pill {
   padding: 2px 8px;
   border-radius: var(--radius-pill);

@@ -279,6 +279,7 @@ export class ShooterController {
 
     this.screen = 'play';
     this.view.showScreen('play');
+    this.view.updateNetworkBadge(null, false);
     this._beginBotSet(1);
   }
 
@@ -371,10 +372,12 @@ export class ShooterController {
       isMe: true,
     });
 
-    // Throttled broadcast in Online mode (~65ms) so all players see each other smoothly
+    // Broadcast live cursor: ~55Hz via WebRTC P2P DataChannel, or ~16Hz fallback Firebase
     if (isOnline && this.onlineRoomData?.status === 'playing') {
       const now = Date.now();
-      if (now - this.lastCursorPushAt >= 65) {
+      const isP2P = this.roomService.getNetworkStatus?.().mode === 'p2p';
+      const minIntervalMs = isP2P ? 18 : 65;
+      if (now - this.lastCursorPushAt >= minIntervalMs) {
         this.lastCursorPushAt = now;
         this.roomService.updateCursor({ x, y, active: true });
       }
@@ -550,6 +553,14 @@ export class ShooterController {
 
     this.roomService.subscribeRoom(roomCode, {
       onRoomUpdate: (data) => this._handleOnlineRoomUpdate(data),
+      onCursorsUpdate: (cursorsMap) => {
+        if (this.screen === 'play' && this.onlineRoomData?.status === 'playing') {
+          this._syncRemoteCursors(cursorsMap || {}, this.onlineRoomData.players || {});
+        }
+      },
+      onNetworkStatusChange: (status) => {
+        this.view.updateNetworkBadge(status, this.mode === 'online');
+      },
       onRoomDeleted: () => {
         this.onToast('Chủ phòng đã đóng phòng.');
         this.leaveOnlineRoom(true);
@@ -623,6 +634,7 @@ export class ShooterController {
       if (this.screen !== 'play') {
         this.screen = 'play';
         this.view.showScreen('play');
+        this.view.updateNetworkBadge(this.roomService.getNetworkStatus?.(), true);
       }
 
       this.view.renderLiveScores(this.model.getRankedPlayers(), this.roomService.myUid);
@@ -878,6 +890,7 @@ export class ShooterController {
       this.view.showScreen('setup');
     }
     this.view.updateOnlineWaitingRoom({ inRoom: false });
+    this.view.updateNetworkBadge(null, false);
     this._syncSetupUI();
 
     if (hadRoom && !silent) {
