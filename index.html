@@ -376,6 +376,41 @@
                 </svg>
               </button>
             </article>
+
+            <!-- Mini Golf Card (NEW ACTIVE GAME) -->
+            <article class="game-card game-card--active" aria-labelledby="golf-card-title">
+              <div class="game-card-media game-card-media--golf">
+                <div class="card-sticker-row">
+                  <span class="sticker sticker--yellow">Thể thao</span>
+                  <span class="sticker sticker--mint">Đang mở</span>
+                </div>
+                <svg viewBox="0 0 132 132" fill="none" aria-hidden="true">
+                  <ellipse cx="66" cy="96" rx="48" ry="18" fill="#3ddc97" stroke="#16213e" stroke-width="3.2" />
+                  <ellipse cx="86" cy="94" rx="11" ry="5" fill="#16213e" />
+                  <path d="M86 94V26" stroke="#16213e" stroke-width="4" stroke-linecap="round" />
+                  <path d="M86 28l28 11-28 11V28z" fill="#ef4444" stroke="#16213e" stroke-width="2.8" stroke-linejoin="round" />
+                  <path d="M36 96q22-24 44-4" stroke="#ffffff" stroke-width="3" stroke-dasharray="5 5" stroke-linecap="round" />
+                  <circle cx="34" cy="94" r="10" fill="#ffffff" stroke="#16213e" stroke-width="3" />
+                  <circle cx="31" cy="91" r="2.2" fill="#cbd5e1" />
+                </svg>
+              </div>
+
+              <div class="game-card-body">
+                <h3 id="golf-card-title" class="game-card-title">Mini Golf</h3>
+                <div class="chip-row" aria-label="Chế độ chơi">
+                  <span class="tag-chip">2–6 người</span>
+                  <span class="tag-chip">Solo / Đội</span>
+                  <span class="tag-chip">Online</span>
+                </div>
+              </div>
+
+              <button type="button" id="play-golf-btn" class="card-cta-bar">
+                <span>Vào chơi Mini Golf</span>
+                <svg class="icon-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </article>
           </div>
         </section>
 
@@ -1856,6 +1891,289 @@
                   <button type="button" id="bs-result-rematch-btn" class="btn btn--primary btn--full">Chơi ván mới</button>
                   <button type="button" id="bs-result-exit-btn" class="btn btn--ghost btn--full">Thoát trận</button>
                 </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= MINI GOLF GAME (2–6 PLAYERS — SOLO / 2v2 / 3v3) ================= -->
+        <section id="golf-view" class="game-view" hidden aria-labelledby="golf-title">
+          <!-- STAGE 1: SETUP & ONLINE WAITING ROOM -->
+          <div id="golf-setup-screen" class="caro-setup-screen">
+            <div class="setup-card setup-card--wide">
+              <div class="setup-top-bar">
+                <div class="setup-header">
+                  <button type="button" id="golf-back-to-lobby-btn" class="btn btn--ghost btn--sm">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M19 12H5M11 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span>Sảnh</span>
+                  </button>
+                  <h1 id="golf-title" class="game-heading">Mini Golf</h1>
+                </div>
+
+                <div class="mode-switch" role="tablist" aria-label="Chế độ chơi Mini Golf">
+                  <button type="button" id="golf-mode-bot-btn" class="mode-tab is-active" role="tab" aria-selected="true">
+                    Đấu Bot
+                  </button>
+                  <button type="button" id="golf-mode-online-btn" class="mode-tab" role="tab" aria-selected="false">
+                    Online (2–6 người)
+                  </button>
+                </div>
+              </div>
+
+              <div class="setup-grid-2col">
+                <!-- Left Column: Profile, Colors & Team Mode -->
+                <div class="setup-panel setup-section-box">
+                  <span class="setup-section-title">Thông tin &amp; Chia đội</span>
+                  <div class="field-group">
+                    <label for="golf-nickname-input" class="field-label">Biệt danh của bạn</label>
+                    <input
+                      id="golf-nickname-input"
+                      type="text"
+                      class="text-input"
+                      placeholder="VD: Tay Golf Cừ Khôi..."
+                      maxlength="18"
+                      autocomplete="off"
+                    />
+                  </div>
+
+                  <div class="field-group">
+                    <span class="field-label">Chọn màu bóng</span>
+                    <div id="golf-color-palette" class="color-palette" role="group" aria-label="Kho màu bóng Mini Golf"></div>
+                  </div>
+
+                  <div class="field-group" role="group" aria-label="Kiểu chia đội">
+                    <span class="field-label">Kiểu chơi</span>
+                    <div class="difficulty-pills">
+                      <button type="button" class="golf-pill-btn golf-team-mode-btn is-active" data-team-mode="solo" aria-pressed="true">Solo (2–6)</button>
+                      <button type="button" class="golf-pill-btn golf-team-mode-btn" data-team-mode="2v2" aria-pressed="false">Team 2v2</button>
+                      <button type="button" class="golf-pill-btn golf-team-mode-btn" data-team-mode="3v3" aria-pressed="false">Team 3v3</button>
+                    </div>
+                  </div>
+
+                  <div id="golf-team-picker-group" class="field-group" role="group" aria-label="Chọn đội" hidden>
+                    <span class="field-label">Chọn đội của bạn</span>
+                    <div class="mini-pill-row">
+                      <button type="button" id="golf-pick-red-btn" class="golf-pill-btn golf-team-btn golf-team-btn--red is-active" data-team="red" aria-pressed="true">Đội Đỏ</button>
+                      <button type="button" id="golf-pick-blue-btn" class="golf-pill-btn golf-team-btn golf-team-btn--blue" data-team="blue" aria-pressed="false">Đội Xanh</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right Column: Course Settings + Bot / Online -->
+                <div class="setup-section-box setup-col-panel">
+                  <div class="setup-panel">
+                    <span class="setup-section-title">Cài đặt sân đấu</span>
+                    <div class="two-col-fields">
+                      <div class="field-group" role="group" aria-label="Số hố đấu">
+                        <span class="field-label">Chặng đấu</span>
+                        <div class="mini-pill-row">
+                          <button type="button" class="golf-pill-btn golf-holes-btn" data-holes="3" aria-pressed="false">3 hố</button>
+                          <button type="button" class="golf-pill-btn golf-holes-btn is-active" data-holes="6" aria-pressed="true">6 hố</button>
+                          <button type="button" class="golf-pill-btn golf-holes-btn" data-holes="9" aria-pressed="false">9 hố</button>
+                        </div>
+                      </div>
+                      <div class="field-group" role="group" aria-label="Va chạm bóng">
+                        <span class="field-label">Va chạm bóng</span>
+                        <div class="mini-pill-row">
+                          <button type="button" class="golf-pill-btn golf-collision-btn is-active" data-collision="true" aria-pressed="true">Bật</button>
+                          <button type="button" class="golf-pill-btn golf-collision-btn" data-collision="false" aria-pressed="false">Tắt</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- BOT OPTIONS -->
+                  <div id="golf-bot-options" class="setup-panel setup-col-panel" style="flex:1">
+                    <div class="setup-panel">
+                      <div class="two-col-fields">
+                        <div id="golf-bot-count-group" class="field-group" role="group" aria-label="Số lượng Bot">
+                          <span class="field-label">Số Bot (Tổng 2–6)</span>
+                          <div class="mini-pill-row">
+                            <button type="button" class="golf-pill-btn golf-bot-count-btn" data-bots="1" aria-pressed="false">1</button>
+                            <button type="button" class="golf-pill-btn golf-bot-count-btn" data-bots="2" aria-pressed="false">2</button>
+                            <button type="button" class="golf-pill-btn golf-bot-count-btn is-active" data-bots="3" aria-pressed="true">3</button>
+                            <button type="button" class="golf-pill-btn golf-bot-count-btn" data-bots="4" aria-pressed="false">4</button>
+                            <button type="button" class="golf-pill-btn golf-bot-count-btn" data-bots="5" aria-pressed="false">5</button>
+                          </div>
+                        </div>
+                        <div class="field-group" role="group" aria-label="Độ khó Bot">
+                          <span class="field-label">Độ khó Bot</span>
+                          <div class="difficulty-pills">
+                            <button type="button" class="golf-pill-btn golf-bot-diff-btn" data-difficulty="easy" aria-pressed="false">Dễ</button>
+                            <button type="button" class="golf-pill-btn golf-bot-diff-btn is-active" data-difficulty="medium" aria-pressed="true">TB</button>
+                            <button type="button" class="golf-pill-btn golf-bot-diff-btn" data-difficulty="hard" aria-pressed="false">Khó</button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <p id="golf-team-auto-note" class="golf-auto-note" hidden>
+                        Bot sẽ tự động lấp đầy đội hình cân bằng cho 2 đội Đỏ &amp; Xanh.
+                      </p>
+                    </div>
+
+                    <button type="button" id="golf-start-bot-btn" class="btn btn--primary btn--lg btn--full">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M8 5v14l11-7L8 5z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                      </svg>
+                      <span>Bắt đầu phát bóng</span>
+                    </button>
+                  </div>
+
+                  <!-- ONLINE OPTIONS & WAITING ROOM -->
+                  <div id="golf-online-options" class="setup-panel" hidden>
+                    <div class="notice-box notice-box--warn" id="golf-firebase-notice" hidden>
+                      <strong>Chưa cấu hình Firebase (.env)</strong>
+                      <p>Điền thông số Firebase trong <code>.env</code> và cập nhật <code>database.rules.json</code> để chơi Online.</p>
+                    </div>
+
+                    <div id="golf-online-join-box" class="room-controls">
+                      <button type="button" id="golf-create-room-btn" class="btn btn--primary btn--lg btn--full">
+                        Tạo phòng mới (2–6 người)
+                      </button>
+                      <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
+                      <form id="golf-join-form" class="join-form" novalidate>
+                        <label for="golf-room-code-input" class="sr-only">Mã phòng Mini Golf</label>
+                        <input
+                          id="golf-room-code-input"
+                          type="text"
+                          class="text-input code-input"
+                          placeholder="Nhập mã phòng (VD: GF8K2)"
+                          maxlength="6"
+                          autocomplete="off"
+                          autocapitalize="characters"
+                          spellcheck="false"
+                        />
+                        <button type="submit" id="golf-join-room-btn" class="btn btn--orange">Vào phòng</button>
+                      </form>
+                    </div>
+
+                    <!-- Online Waiting Room (2–6 Players, Solo / 2v2 / 3v3) -->
+                    <div id="golf-waiting-lobby" class="waiting-lobby" hidden>
+                      <div class="room-code-display">
+                        <div>
+                          <span class="room-code-label">Mã phòng · <span id="golf-waiting-config-summary">Solo · 6 hố</span></span>
+                          <strong id="golf-active-room-code" class="room-code-value">-----</strong>
+                        </div>
+                        <div class="room-code-actions">
+                          <span class="room-badge room-badge--live" id="golf-room-count-badge">1/6 người</span>
+                          <button type="button" id="golf-copy-invite-btn" class="btn btn--ghost btn--sm">Copy link mời</button>
+                        </div>
+                      </div>
+
+                      <div class="field-group">
+                        <span class="field-label">Đổi màu bóng (màu đã chọn tự ẩn)</span>
+                        <div id="golf-waiting-color-palette" class="color-palette" role="group" aria-label="Kho màu còn trống"></div>
+                      </div>
+
+                      <div id="golf-waiting-team-switch" class="mini-pill-row" hidden>
+                        <button type="button" id="golf-wait-red-btn" class="golf-pill-btn golf-team-btn--red" data-team="red">Vào Đội Đỏ</button>
+                        <button type="button" id="golf-wait-blue-btn" class="golf-pill-btn golf-team-btn--blue" data-team="blue">Vào Đội Xanh</button>
+                      </div>
+
+                      <div id="golf-waiting-players" class="waiting-players-list"></div>
+
+                      <div class="waiting-actions">
+                        <button type="button" id="golf-online-ready-btn" class="btn btn--gold btn--full">Sẵn sàng</button>
+                        <button type="button" id="golf-online-start-btn" class="btn btn--primary btn--full" disabled>Bắt đầu trận</button>
+                        <p id="golf-wait-host-msg" class="wait-host-msg" hidden>Chờ đủ người &amp; tất cả bấm Sẵn sàng...</p>
+                        <button type="button" id="golf-leave-room-btn" class="btn btn--danger-ghost btn--full btn--sm">Rời phòng</button>
+                      </div>
+                    </div>
+
+                    <p id="golf-feedback-msg" class="feedback-msg" role="alert" aria-live="polite" hidden></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STAGE 2: MINI GOLF ARENA 960x560 (Locked 100dvh on Desktop) -->
+          <div id="golf-play-screen" class="golf-arena-layout" hidden>
+            <div class="golf-arena-main">
+              <div class="golf-hud-bar">
+                <div class="bomber-hud-left">
+                  <span id="golf-hole-badge" class="sticker sticker--yellow">Hố 1/6</span>
+                  <span id="golf-hole-name" class="sticker sticker--white golf-hole-name">Đường Thẳng</span>
+                  <span id="golf-par-badge" class="sticker sticker--mint">Par 2</span>
+                  <span id="golf-net-badge" class="net-badge" hidden></span>
+                </div>
+                <div class="golf-hud-right">
+                  <span id="golf-stroke-badge" class="bomber-stat-pill">Gậy: <strong id="golf-stroke-val">0</strong>/<span id="golf-max-stroke-val">8</span></span>
+                  <span id="golf-timer" class="shooter-timer">75s</span>
+                </div>
+              </div>
+
+              <div class="golf-stage-wrap">
+                <div id="golf-stage" class="golf-stage">
+                  <canvas id="golf-canvas" class="golf-canvas" width="960" height="560" role="application" aria-label="Sân Mini Golf"></canvas>
+                  <div id="golf-callout-banner" class="golf-callout-banner" role="status" aria-live="polite" hidden></div>
+                  <div id="golf-arena-overlay" class="shooter-overlay" hidden>
+                    <div class="shooter-overlay-card">
+                      <h2 id="golf-overlay-title" class="shooter-overlay-title">Xong hố!</h2>
+                      <p id="golf-overlay-sub" class="shooter-overlay-sub">Chuẩn bị sang hố tiếp theo...</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="golf-hint-bar">
+                <span id="golf-aim-hint" class="golf-aim-hint">Kéo ngược từ bóng để chỉnh hướng &amp; lực · Kéo về tâm để hủy</span>
+                <div class="golf-power-meter" aria-label="Thanh lực đánh">
+                  <span class="golf-power-label">Lực</span>
+                  <div class="golf-power-track"><div id="golf-power-fill" class="golf-power-fill"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <aside class="golf-sidebar" aria-label="Bảng điểm Mini Golf">
+              <div id="golf-team-scores-card" class="panel-card golf-team-card" hidden>
+                <h2 class="panel-title">Tỉ số 2 Đội (Ít gậy hơn thắng)</h2>
+                <div class="golf-team-score-row">
+                  <div class="golf-team-box golf-team-box--red">
+                    <span>Đội Đỏ</span>
+                    <strong id="golf-red-total">0</strong>
+                  </div>
+                  <span class="score-divider">VS</span>
+                  <div class="golf-team-box golf-team-box--blue">
+                    <span>Đội Xanh</span>
+                    <strong id="golf-blue-total">0</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel-card">
+                <h2 class="panel-title">Bảng điểm trực tiếp</h2>
+                <div id="golf-live-scores" class="live-scores-list"></div>
+              </div>
+
+              <button type="button" id="golf-exit-play-btn" class="btn btn--ghost btn--full">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                Thoát trận
+              </button>
+            </aside>
+          </div>
+
+          <!-- STAGE 3: SCORECARD & UNANIMOUS N/N REMATCH -->
+          <div id="golf-result-screen" class="caro-setup-screen" hidden>
+            <div class="setup-card setup-card--wide">
+              <div id="golf-champion-banner" class="champion-banner"></div>
+
+              <div class="field-group">
+                <span class="field-label">Bảng Scorecard chi tiết từng hố</span>
+                <div class="golf-scorecard-wrap">
+                  <table id="golf-scorecard-table" class="golf-scorecard-table"></table>
+                </div>
+              </div>
+
+              <p id="golf-rematch-status" class="wait-host-msg" hidden></p>
+
+              <div class="waiting-actions">
+                <button type="button" id="golf-rematch-btn" class="btn btn--primary btn--lg btn--full">Chơi lại ngay</button>
+                <button type="button" id="golf-exit-result-btn" class="btn btn--ghost btn--full">Thoát trận</button>
               </div>
             </div>
           </div>
