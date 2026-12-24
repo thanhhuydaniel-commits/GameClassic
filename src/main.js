@@ -159,7 +159,8 @@ playCaroBtn?.addEventListener('click', () => {
 
 heroPlayBtn?.addEventListener('click', () => {
   sound.playUiTap();
-  showBomber();
+  const openers = [showCaro, showShooter, showChess, showBomber, showBattleship];
+  openers[Math.floor(Math.random() * openers.length)]();
 });
 
 playShooterBtn?.addEventListener('click', () => {
