@@ -4093,6 +4093,24 @@
     #ecfdf5;
 }
 
+#golf-setup-screen .setup-section-box {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+#golf-setup-screen .color-palette {
+  gap: 7px;
+}
+
+#golf-setup-screen .color-swatch {
+  width: 34px;
+  height: 34px;
+}
+
+#golf-setup-screen .color-swatch.is-selected::after {
+  inset: 8px;
+}
+
 .golf-pill-btn {
   min-height: 38px;
   padding: 5px 8px;
