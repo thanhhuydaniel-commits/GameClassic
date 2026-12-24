@@ -68,6 +68,28 @@ const THEME_PALETTES = {
     water: '#38bdf8',
     waterDeep: '#0284c7',
   },
+  jungle: {
+    surround: '#86efac',
+    turfA: '#22c55e',
+    turfB: '#16a34a',
+    wallTop: '#dcfce7',
+    wallSide: '#15803d',
+    sand: '#fde68a',
+    sandBorder: '#b45309',
+    water: '#0284c7',
+    waterDeep: '#075985',
+  },
+  neon: {
+    surround: '#312e81',
+    turfA: '#10b981',
+    turfB: '#059669',
+    wallTop: '#e0e7ff',
+    wallSide: '#6366f1',
+    sand: '#fcd34d',
+    sandBorder: '#d97706',
+    water: '#06b6d4',
+    waterDeep: '#0e7490',
+  },
 };
 
 function createCrownSvg() {

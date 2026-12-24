@@ -14,6 +14,7 @@ import { RtcStarMesh } from '../../core/rtcMesh.js';
 import {
   MIN_PLAYERS,
   MAX_PLAYERS,
+  HOLE_COUNT_OPTIONS,
   PLAYER_COLORS,
   TEAM_MODES,
   TEAMS,
@@ -190,7 +191,7 @@ export class GolfRoomService {
     const safeName = sanitizePlayerName(playerName, 'Chủ phòng');
     const safeColor = PLAYER_COLORS.some((c) => c.id === colorId) ? colorId : PLAYER_COLORS[0].id;
     const safeMode = Object.values(TEAM_MODES).includes(teamMode) ? teamMode : TEAM_MODES.SOLO;
-    const safeHoles = [3, 6, 9].includes(holeCount) ? holeCount : 6;
+    const safeHoles = HOLE_COUNT_OPTIONS.includes(holeCount) ? holeCount : 6;
     const initialTeam = safeMode === TEAM_MODES.SOLO ? TEAMS.SOLO : TEAMS.RED;
     const roomRef = ref(db, `${ROOT_PATH}/${roomCode}`);
 
@@ -373,7 +374,7 @@ export class GolfRoomService {
     if (!this.activeRoomCode || !this.isHost) return;
     const db = this._requireDb();
     const safeMode = Object.values(TEAM_MODES).includes(teamMode) ? teamMode : TEAM_MODES.SOLO;
-    const safeHoles = [3, 6, 9].includes(holeCount) ? holeCount : 6;
+    const safeHoles = HOLE_COUNT_OPTIONS.includes(holeCount) ? holeCount : 6;
     const base = `${ROOT_PATH}/${this.activeRoomCode}`;
 
     const updates = {

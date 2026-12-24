@@ -19,7 +19,7 @@ export const INTERMISSION_MS = 2800;
 export const MAX_STROKES_OVER_PAR = 6;
 export const HARD_MAX_STROKES = 12;
 
-export const HOLE_COUNT_OPTIONS = [3, 6, 9];
+export const HOLE_COUNT_OPTIONS = [3, 6, 9, 18];
 
 export const TEAM_MODES = {
   SOLO: 'solo',

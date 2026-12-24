@@ -3,7 +3,7 @@ import { WORLD_W, WORLD_H } from './golfConstants.js';
 const DEFAULT_BOUNDS = { x: 40, y: 40, w: WORLD_W - 80, h: WORLD_H - 80 };
 
 /**
- * 9 creative, balanced Mini Golf courses in 960x560 world coordinates.
+ * 18 creative, balanced Mini Golf courses in 960x560 world coordinates across 7 themes.
  * Every course has clean playable corridors, tested hazards, and deterministic movers.
  */
 export const GOLF_COURSES = [
@@ -288,25 +288,354 @@ export const GOLF_COURSES = [
       { id: 'pC', ax: 165, ay: 95, bx: 595, by: 455, r: 21, color: '#ec4899' },
     ],
   },
+
+  // Hole 10: Jungle Zigzag (Par 3)
+  {
+    id: 10,
+    name: 'Rừng Rậm Rích Rắc',
+    par: 3,
+    theme: 'jungle',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 115, y: 430 },
+    cup: { x: 830, y: 135 },
+    walls: [
+      { x: 265, y: 205, w: 30, h: 315 },
+      { x: 525, y: 40, w: 30, h: 280 },
+      { x: 735, y: 245, w: 30, h: 275 },
+    ],
+    segments: [
+      { x1: 40, y1: 125, x2: 125, y2: 40 },
+      { x1: 555, y1: 520, x2: 645, y2: 430 },
+      { x1: 835, y1: 40, x2: 920, y2: 125 },
+    ],
+    movers: [],
+    boosts: [
+      { x: 110, y: 165, w: 54, h: 125, vx: 0, vy: -410 },
+    ],
+    sand: [
+      { x: 350, y: 80, w: 120, h: 75 },
+      { x: 590, y: 290, w: 100, h: 80 },
+    ],
+    water: [
+      { x: 355, y: 385, w: 130, h: 100 },
+    ],
+    portals: [],
+  },
+
+  // Hole 11: Swaying Bamboo Bridge (Par 3)
+  {
+    id: 11,
+    name: 'Cầu Tre Lắc Lư',
+    par: 3,
+    theme: 'jungle',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 120, y: 280 },
+    cup: { x: 835, y: 280 },
+    walls: [],
+    segments: [
+      { x1: 835, y1: 40, x2: 920, y2: 135 },
+      { x1: 835, y1: 520, x2: 920, y2: 425 },
+    ],
+    movers: [
+      { type: 'slider', x: 445, y: 248, w: 28, h: 64, dx: 95, dy: 0, speed: 0.0021, phase: 0 },
+    ],
+    boosts: [
+      { x: 280, y: 256, w: 80, h: 48, vx: 390, vy: 0 },
+    ],
+    sand: [
+      { x: 705, y: 80, w: 95, h: 75 },
+      { x: 705, y: 405, w: 95, h: 75 },
+    ],
+    water: [
+      { x: 265, y: 40, w: 390, h: 175 },
+      { x: 265, y: 345, w: 390, h: 175 },
+    ],
+    portals: [],
+  },
+
+  // Hole 12: Portal Maze Chambers (Par 3)
+  {
+    id: 12,
+    name: 'Mê Cung Cổng Dịch Chuyển',
+    par: 3,
+    theme: 'neon',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 140, y: 120 },
+    cup: { x: 805, y: 425 },
+    walls: [
+      { x: 320, y: 40, w: 28, h: 480 },
+      { x: 612, y: 40, w: 28, h: 480 },
+    ],
+    segments: [
+      { x1: 40, y1: 440, x2: 120, y2: 520 },
+      { x1: 840, y1: 40, x2: 920, y2: 120 },
+    ],
+    movers: [],
+    boosts: [
+      { x: 454, y: 215, w: 52, h: 120, vx: 0, vy: 430 },
+    ],
+    sand: [
+      { x: 75, y: 245, w: 105, h: 75 },
+      { x: 745, y: 235, w: 120, h: 75 },
+    ],
+    water: [
+      { x: 380, y: 230, w: 60, h: 100 },
+      { x: 520, y: 230, w: 60, h: 100 },
+    ],
+    portals: [
+      { id: 'pD1', ax: 215, ay: 420, bx: 480, by: 125, r: 22, color: '#8b5cf6' },
+      { id: 'pD2', ax: 480, ay: 430, bx: 755, by: 125, r: 22, color: '#06b6d4' },
+    ],
+  },
+
+  // Hole 13: Pinball Arena (Par 4)
+  {
+    id: 13,
+    name: 'Đấu Trường Pinball',
+    par: 4,
+    theme: 'neon',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 125, y: 280 },
+    cup: { x: 830, y: 280 },
+    walls: [
+      { x: 255, y: 120, w: 26, h: 75 },
+      { x: 255, y: 365, w: 26, h: 75 },
+      { x: 680, y: 120, w: 26, h: 75 },
+      { x: 680, y: 365, w: 26, h: 75 },
+    ],
+    segments: [
+      { x1: 480, y1: 185, x2: 575, y2: 280 },
+      { x1: 575, y1: 280, x2: 480, y2: 375 },
+      { x1: 480, y1: 375, x2: 385, y2: 280 },
+      { x1: 385, y1: 280, x2: 480, y2: 185 },
+      { x1: 40, y1: 130, x2: 130, y2: 40 },
+      { x1: 40, y1: 430, x2: 130, y2: 520 },
+      { x1: 830, y1: 40, x2: 920, y2: 130 },
+      { x1: 830, y1: 520, x2: 920, y2: 430 },
+    ],
+    movers: [],
+    boosts: [
+      { x: 400, y: 74, w: 160, h: 48, vx: 490, vy: 0 },
+      { x: 400, y: 438, w: 160, h: 48, vx: 490, vy: 0 },
+    ],
+    sand: [
+      { x: 610, y: 245, w: 95, h: 70 },
+    ],
+    water: [],
+    portals: [],
+  },
+
+  // Hole 14: Twin Arctic Spinners (Par 4)
+  {
+    id: 14,
+    name: 'Cối Xay Đôi Bắc Cực',
+    par: 4,
+    theme: 'glacier',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 115, y: 280 },
+    cup: { x: 840, y: 280 },
+    walls: [],
+    segments: [
+      { x1: 40, y1: 125, x2: 125, y2: 40 },
+      { x1: 40, y1: 435, x2: 125, y2: 520 },
+      { x1: 835, y1: 40, x2: 920, y2: 125 },
+      { x1: 835, y1: 520, x2: 920, y2: 435 },
+    ],
+    movers: [
+      { type: 'spinner', cx: 345, cy: 280, length: 160, thickness: 20, angularSpeed: 0.0018, phase: 0 },
+      { type: 'spinner', cx: 615, cy: 280, length: 160, thickness: 20, angularSpeed: -0.0018, phase: Math.PI / 2 },
+    ],
+    boosts: [
+      { x: 435, y: 256, w: 90, h: 48, vx: 400, vy: 0 },
+    ],
+    sand: [
+      { x: 430, y: 140, w: 100, h: 55 },
+      { x: 430, y: 365, w: 100, h: 55 },
+    ],
+    water: [
+      { x: 270, y: 40, w: 420, h: 80 },
+      { x: 270, y: 440, w: 420, h: 80 },
+    ],
+    portals: [],
+  },
+
+  // Hole 15: Pyramid Oasis (Par 4)
+  {
+    id: 15,
+    name: 'Kim Tự Tháp Ốc Đảo',
+    par: 4,
+    theme: 'desert',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 120, y: 445 },
+    cup: { x: 835, y: 115 },
+    walls: [
+      { x: 425, y: 225, w: 110, h: 110 },
+      { x: 245, y: 40, w: 28, h: 140 },
+      { x: 687, y: 380, w: 28, h: 140 },
+    ],
+    segments: [
+      { x1: 375, y1: 280, x2: 480, y2: 175 },
+      { x1: 480, y1: 175, x2: 585, y2: 280 },
+    ],
+    movers: [],
+    boosts: [
+      { x: 110, y: 165, w: 52, h: 150, vx: 0, vy: -430 },
+      { x: 795, y: 225, w: 52, h: 150, vx: 0, vy: -430 },
+    ],
+    sand: [
+      { x: 295, y: 365, w: 160, h: 95 },
+      { x: 525, y: 105, w: 140, h: 85 },
+    ],
+    water: [
+      { x: 505, y: 385, w: 135, h: 95 },
+    ],
+    portals: [],
+  },
+
+  // Hole 16: Lava Cascade (Par 4)
+  {
+    id: 16,
+    name: 'Thác Dung Nham',
+    par: 4,
+    theme: 'volcano',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 120, y: 280 },
+    cup: { x: 835, y: 280 },
+    walls: [],
+    segments: [
+      { x1: 835, y1: 40, x2: 920, y2: 125 },
+      { x1: 835, y1: 520, x2: 920, y2: 435 },
+    ],
+    movers: [
+      { type: 'slider', x: 675, y: 225, w: 26, h: 105, dx: 0, dy: 105, speed: 0.0023, phase: 0 },
+    ],
+    boosts: [
+      { x: 495, y: 256, w: 100, h: 48, vx: 420, vy: 0 },
+    ],
+    sand: [
+      { x: 730, y: 80, w: 105, h: 75 },
+      { x: 730, y: 405, w: 105, h: 75 },
+    ],
+    water: [
+      { x: 350, y: 40, w: 260, h: 145 },
+      { x: 350, y: 375, w: 260, h: 145 },
+      { x: 235, y: 215, w: 80, h: 130 },
+    ],
+    portals: [
+      { id: 'pE', ax: 210, ay: 110, bx: 410, by: 280, r: 22, color: '#f97316' },
+    ],
+  },
+
+  // Hole 17: Jet Boost Highway (Par 4)
+  {
+    id: 17,
+    name: 'Đường Đua Phản Lực',
+    par: 4,
+    theme: 'neon',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 115, y: 115 },
+    cup: { x: 840, y: 440 },
+    walls: [
+      { x: 40, y: 205, w: 625, h: 28 },
+      { x: 295, y: 340, w: 625, h: 28 },
+    ],
+    segments: [
+      { x1: 830, y1: 40, x2: 920, y2: 125 },
+      { x1: 40, y1: 430, x2: 125, y2: 520 },
+    ],
+    movers: [
+      { type: 'slider', x: 560, y: 80, w: 24, h: 68, dx: 0, dy: 28, speed: 0.0028, phase: 0 },
+      { type: 'slider', x: 215, y: 252, w: 24, h: 52, dx: 0, dy: 16, speed: 0.0028, phase: Math.PI },
+    ],
+    boosts: [
+      { x: 235, y: 98, w: 220, h: 48, vx: 500, vy: 0 },
+      { x: 380, y: 258, w: 220, h: 48, vx: -500, vy: 0 },
+      { x: 410, y: 418, w: 220, h: 48, vx: 500, vy: 0 },
+    ],
+    sand: [
+      { x: 675, y: 405, w: 95, h: 75 },
+    ],
+    water: [],
+    portals: [],
+  },
+
+  // Hole 18: Championship Summit Finale (Par 5)
+  {
+    id: 18,
+    name: 'Đỉnh Cao Vô Địch',
+    par: 5,
+    theme: 'sunset',
+    bounds: { ...DEFAULT_BOUNDS },
+    tee: { x: 115, y: 280 },
+    cup: { x: 845, y: 280 },
+    walls: [
+      { x: 245, y: 40, w: 26, h: 155 },
+      { x: 245, y: 365, w: 26, h: 155 },
+      { x: 695, y: 40, w: 26, h: 145 },
+      { x: 695, y: 375, w: 26, h: 145 },
+    ],
+    segments: [
+      { x1: 40, y1: 120, x2: 120, y2: 40 },
+      { x1: 40, y1: 440, x2: 120, y2: 520 },
+      { x1: 840, y1: 40, x2: 920, y2: 120 },
+      { x1: 840, y1: 520, x2: 920, y2: 440 },
+    ],
+    movers: [
+      { type: 'spinner', cx: 385, cy: 205, length: 125, thickness: 18, angularSpeed: 0.002, phase: 0 },
+      { type: 'spinner', cx: 565, cy: 355, length: 125, thickness: 18, angularSpeed: -0.002, phase: 1.0 },
+      { type: 'slider', x: 755, y: 235, w: 22, h: 90, dx: 0, dy: 80, speed: 0.0024, phase: 0 },
+    ],
+    boosts: [
+      { x: 180, y: 258, w: 95, h: 44, vx: 440, vy: 0 },
+    ],
+    sand: [
+      { x: 455, y: 250, w: 70, h: 60 },
+    ],
+    water: [
+      { x: 335, y: 410, w: 135, h: 85 },
+      { x: 500, y: 65, w: 135, h: 85 },
+    ],
+    portals: [
+      { id: 'pF1', ax: 135, ay: 95, bx: 615, by: 200, r: 21, color: '#ec4899' },
+      { id: 'pF2', ax: 135, ay: 465, bx: 625, by: 455, r: 21, color: '#8b5cf6' },
+    ],
+  },
 ];
 
-export function getCoursesForCount(count = 6) {
-  if (count === 3) {
-    // 3-hole quick showcase covering walls, sliders/boosts, and water/portals
-    return [GOLF_COURSES[0], GOLF_COURSES[3], GOLF_COURSES[5]];
+const COURSE_BY_ID = new Map(GOLF_COURSES.map((c) => [c.id, c]));
+
+export function getCoursesByIds(ids) {
+  const list = Array.isArray(ids)
+    ? ids
+    : String(ids || '')
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n));
+  const resolved = list.map((id) => COURSE_BY_ID.get(Number(id))).filter(Boolean);
+  return resolved.length > 0 ? resolved : GOLF_COURSES.slice(0, 6);
+}
+
+export function getCoursesForCount(count = 6, { randomize = true } = {}) {
+  if (count === 18) {
+    return GOLF_COURSES.slice(0, 18);
   }
-  if (count === 9) {
-    return GOLF_COURSES.slice(0, 9);
+  const safeCount = count === 3 ? 3 : count === 9 ? 9 : 6;
+
+  if (!randomize) {
+    if (safeCount === 3) return [GOLF_COURSES[0], GOLF_COURSES[5], GOLF_COURSES[12]];
+    if (safeCount === 9) {
+      return [0, 2, 4, 6, 9, 11, 13, 15, 17].map((idx) => GOLF_COURSES[idx]);
+    }
+    return [0, 3, 5, 10, 12, 17].map((idx) => GOLF_COURSES[idx]);
   }
-  // 6-hole balanced tour
-  return [
-    GOLF_COURSES[0],
-    GOLF_COURSES[1],
-    GOLF_COURSES[2],
-    GOLF_COURSES[3],
-    GOLF_COURSES[5],
-    GOLF_COURSES[6],
-  ];
+
+  // Pick a balanced random subset from all 18 holes, gently ordered by Par ascending
+  const pool = GOLF_COURSES.slice();
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, safeCount).sort((a, b) => a.par - b.par);
 }
 
 /**

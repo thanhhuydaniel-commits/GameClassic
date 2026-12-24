@@ -10,11 +10,12 @@ import {
   INTERMISSION_MS,
   MAX_STROKES_OVER_PAR,
   HARD_MAX_STROKES,
+  HOLE_COUNT_OPTIONS,
   TEAM_MODES,
   TEAMS,
   getStrokeCallout,
 } from './golfConstants.js';
-import { getCoursesForCount, evaluateMoverGeometry } from './golfCourses.js';
+import { getCoursesForCount, getCoursesByIds, evaluateMoverGeometry } from './golfCourses.js';
 
 const GRASS_DAMPING = 1.55;
 const GRASS_LINEAR_DRAG = 22;
@@ -246,11 +247,14 @@ export class GolfModel {
     return Math.min(HARD_MAX_STROKES, (hole?.par || 3) + MAX_STROKES_OVER_PAR);
   }
 
-  initMatch({ players = [], teamMode = TEAM_MODES.SOLO, holeCount = 6, collision = true } = {}) {
+  initMatch({ players = [], teamMode = TEAM_MODES.SOLO, holeCount = 6, collision = true, courseIds = null } = {}) {
     this.teamMode = Object.values(TEAM_MODES).includes(teamMode) ? teamMode : TEAM_MODES.SOLO;
-    this.holeCount = [3, 6, 9].includes(holeCount) ? holeCount : 6;
+    this.holeCount = HOLE_COUNT_OPTIONS.includes(holeCount) ? holeCount : 6;
     this.collision = Boolean(collision);
-    this.courses = getCoursesForCount(this.holeCount);
+    this.courses = courseIds
+      ? getCoursesByIds(courseIds)
+      : getCoursesForCount(this.holeCount, { randomize: true });
+    this.holeCount = this.courses.length;
     this.holeIndex = 0;
     this.tickSeq = 0;
 
@@ -771,6 +775,7 @@ export class GolfModel {
       collision: Boolean(this.collision),
       holeIndex: this.holeIndex,
       holeCount: this.holeCount,
+      courseIds: this.courses.map((c) => c.id).join(','),
       elapsedMs: Math.round(this.elapsedMs),
       timeRemainingMs: Math.round(this.timeRemainingMs),
       intermissionRemainingMs: Math.round(this.intermissionRemainingMs),
@@ -785,10 +790,14 @@ export class GolfModel {
     this.status = snapshot.status || 'playing';
     this.teamMode = Object.values(TEAM_MODES).includes(snapshot.teamMode) ? snapshot.teamMode : TEAM_MODES.SOLO;
     this.collision = Boolean(snapshot.collision);
-    const nextHoleCount = [3, 6, 9].includes(Number(snapshot.holeCount)) ? Number(snapshot.holeCount) : 6;
-    if (nextHoleCount !== this.holeCount || this.courses.length !== nextHoleCount) {
+    const nextHoleCount = HOLE_COUNT_OPTIONS.includes(Number(snapshot.holeCount)) ? Number(snapshot.holeCount) : 6;
+    const curIds = this.courses.map((c) => c.id).join(',');
+    if (snapshot.courseIds && snapshot.courseIds !== curIds) {
+      this.courses = getCoursesByIds(snapshot.courseIds);
+      this.holeCount = this.courses.length;
+    } else if (!snapshot.courseIds && (nextHoleCount !== this.holeCount || this.courses.length !== nextHoleCount)) {
       this.holeCount = nextHoleCount;
-      this.courses = getCoursesForCount(nextHoleCount);
+      this.courses = getCoursesForCount(nextHoleCount, { randomize: false });
     }
     this.holeIndex = clamp(Number(snapshot.holeIndex) || 0, 0, this.courses.length - 1);
     this.elapsedMs = Number(snapshot.elapsedMs) || 0;

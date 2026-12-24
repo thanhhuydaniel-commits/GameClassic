@@ -633,7 +633,7 @@
         },
         "currentHole": {
           ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
-          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 8 && newData.val() % 1 === 0"
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 17 && newData.val() % 1 === 0"
         },
         "matchSeq": {
           ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
@@ -646,7 +646,7 @@
             ".validate": "newData.isString() && (newData.val() === 'solo' || newData.val() === '2v2' || newData.val() === '3v3')"
           },
           "holeCount": {
-            ".validate": "newData.isNumber() && (newData.val() === 3 || newData.val() === 6 || newData.val() === 9)"
+            ".validate": "newData.isNumber() && (newData.val() === 3 || newData.val() === 6 || newData.val() === 9 || newData.val() === 18)"
           },
           "collision": {
             ".validate": "newData.isBoolean()"
@@ -691,7 +691,7 @@
           "$uid": {
             ".write": "auth != null && ($uid === auth.uid || (!newData.exists() && data.parent().parent().child('hostUid').val() === auth.uid))",
             ".validate": "newData.hasChildren(['holeIndex', 'shotSeq', 'vx', 'vy', 'ts'])",
-            "holeIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 8 && newData.val() % 1 === 0" },
+            "holeIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 17 && newData.val() % 1 === 0" },
             "shotSeq": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999999 && newData.val() % 1 === 0" },
             "vx": { ".validate": "newData.isNumber() && newData.val() >= -1000 && newData.val() <= 1000" },
             "vy": { ".validate": "newData.isNumber() && newData.val() >= -1000 && newData.val() <= 1000" },
@@ -701,12 +701,13 @@
         },
         "state": {
           ".write": "auth != null && data.parent().exists() && data.parent().child('hostUid').val() === auth.uid",
-          ".validate": "newData.hasChildren(['status', 'teamMode', 'collision', 'holeIndex', 'holeCount', 'elapsedMs', 'timeRemainingMs', 'intermissionRemainingMs', 'playersJson', 'tickSeq'])",
+          ".validate": "newData.hasChildren(['status', 'teamMode', 'collision', 'holeIndex', 'holeCount', 'courseIds', 'elapsedMs', 'timeRemainingMs', 'intermissionRemainingMs', 'playersJson', 'tickSeq'])",
           "status": { ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'playing' || newData.val() === 'intermission' || newData.val() === 'finished')" },
           "teamMode": { ".validate": "newData.isString() && (newData.val() === 'solo' || newData.val() === '2v2' || newData.val() === '3v3')" },
           "collision": { ".validate": "newData.isBoolean()" },
-          "holeIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 8" },
-          "holeCount": { ".validate": "newData.isNumber() && (newData.val() === 3 || newData.val() === 6 || newData.val() === 9)" },
+          "holeIndex": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 17" },
+          "holeCount": { ".validate": "newData.isNumber() && (newData.val() === 3 || newData.val() === 6 || newData.val() === 9 || newData.val() === 18)" },
+          "courseIds": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 64" },
           "elapsedMs": { ".validate": "newData.isNumber() && newData.val() >= 0" },
           "timeRemainingMs": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 300000" },
           "intermissionRemainingMs": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" },
