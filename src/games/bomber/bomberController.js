@@ -6,7 +6,7 @@ import { BomberRoomService, normalizeRoomCode, sanitizePlayerName } from './bomb
 import { sound } from '../../core/sound.js';
 
 const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
-const SNAPSHOT_INTERVAL_MS = 50; // ~20 Hz host state broadcast (coalesced in roomService)
+const SNAPSHOT_INTERVAL_MS = 65; // ~15 Hz host state broadcast (coalesced in roomService)
 
 const KEY_TO_DIR = {
   ArrowUp: 'up',
@@ -56,6 +56,7 @@ export class BomberController {
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this._prevGuestSnapshotMeta = null;
+    this._guestIdleMs = 0;
     this.guestTargetPlayers = new Map();
     this.guestRenderPlayers = new Map();
     this.guestTargetBombs = new Map();
@@ -537,6 +538,7 @@ export class BomberController {
   }
 
   _resetGuestInterpolation() {
+    this._guestIdleMs = 0;
     this.guestTargetPlayers.clear();
     this.guestRenderPlayers.clear();
     this.guestTargetBombs.clear();
@@ -560,7 +562,7 @@ export class BomberController {
         this.guestRenderPlayers.set(p.id, { x: p.x, y: p.y, dir: p.dir });
       } else {
         const dist = Math.hypot(curRender.x - p.x, curRender.y - p.y);
-        const snapThreshold = p.id === myUid ? 1.4 : 2.0;
+        const snapThreshold = p.id === myUid ? 1.85 : 2.2;
         if (dist > snapThreshold) {
           curRender.x = p.x;
           curRender.y = p.y;
@@ -594,10 +596,18 @@ export class BomberController {
 
   _stepGuestInterpolation(rawState, myUid, dir, dtMs) {
     const dtSec = dtMs / 1000;
-    const otherBlend = 1 - Math.exp(-16 * dtSec);
-    const bombBlend = 1 - Math.exp(-18 * dtSec);
+    const otherBlend = 1 - Math.exp(-12 * dtSec);
+    const bombBlend = 1 - Math.exp(-16 * dtSec);
+    const isMoving = dir.dx !== 0 || dir.dy !== 0;
 
-    // 1. Local prediction + smooth reconciliation for the Guest's own character
+    if (isMoving) {
+      this._guestIdleMs = 0;
+    } else {
+      this._guestIdleMs = Math.min(2000, (this._guestIdleMs || 0) + dtMs);
+    }
+
+    // 1. Local prediction + latency-aware reconciliation for the Guest's own character.
+    // Never yank backward along the active movement axis due to normal Firebase RTT (~100-250ms).
     const myModelPlayer = this.model.players?.find((p) => p.id === myUid);
     if (myModelPlayer && myModelPlayer.alive && rawState.status === 'playing') {
       let cur = this.guestRenderPlayers.get(myUid);
@@ -618,17 +628,30 @@ export class BomberController {
 
       const hostTarget = this.guestTargetPlayers.get(myUid);
       if (hostTarget) {
-        const err = Math.hypot(hostTarget.x - cur.x, hostTarget.y - cur.y);
-        if (err > 1.4) {
+        const dxErr = hostTarget.x - cur.x;
+        const dyErr = hostTarget.y - cur.y;
+        const err = Math.hypot(dxErr, dyErr);
+
+        if (err > 1.85) {
+          // Real desync / teleport / hard block: snap to authoritative Host
           cur.x = hostTarget.x;
           cur.y = hostTarget.y;
           cur.dir = hostTarget.dir;
-        } else if (err > 0.015) {
-          const isMoving = dir.dx !== 0 || dir.dy !== 0;
-          const reconRate = isMoving ? 6.5 : 14;
-          const k = 1 - Math.exp(-reconRate * dtSec);
-          cur.x += (hostTarget.x - cur.x) * k;
-          cur.y += (hostTarget.y - cur.y) * k;
+        } else if (isMoving) {
+          // While actively moving, only softly correct perpendicular lane drift so the
+          // stale Host snapshot never sawtooth-pulls the Guest backward along their path.
+          const latK = 1 - Math.exp(-4 * dtSec);
+          if (dir.dx !== 0 && Math.abs(dyErr) > 0.12) {
+            cur.y += dyErr * latK;
+          } else if (dir.dy !== 0 && Math.abs(dxErr) > 0.12) {
+            cur.x += dxErr * latK;
+          }
+        } else if (this._guestIdleMs >= 260 && err > 0.06) {
+          // After stopping long enough for the Firebase round-trip echo to catch up,
+          // gently settle any tiny remaining drift toward the Host position.
+          const settleK = 1 - Math.exp(-8 * dtSec);
+          cur.x += dxErr * settleK;
+          cur.y += dyErr * settleK;
         }
       }
     }

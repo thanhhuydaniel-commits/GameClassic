@@ -398,25 +398,78 @@ export class BomberRoomService {
     const db = this._requireDb();
     this._clearListeners();
 
-    const roomRef = ref(db, `${ROOT_PATH}/${roomCode}`);
-    const unsubRoom = onValue(roomRef, (snap) => {
+    const base = `${ROOT_PATH}/${roomCode}`;
+    let roomAlive = true;
+    const meta = {
+      hostUid: null,
+      status: 'waiting',
+      matchSeq: 1,
+      config: { duration: 90, totalSets: 3, mapMode: 'random' },
+      usedColors: {},
+      players: {},
+    };
+    let emitScheduled = false;
+    const emitMeta = () => {
+      if (!roomAlive || !onRoomUpdate || emitScheduled) return;
+      emitScheduled = true;
+      queueMicrotask(() => {
+        emitScheduled = false;
+        if (roomAlive && onRoomUpdate) {
+          onRoomUpdate({ ...meta });
+        }
+      });
+    };
+
+    // Listen to hostUid for room existence/deletion (tiny leaf — never fires on 50ms state ticks)
+    const unsubHost = onValue(ref(db, `${base}/hostUid`), (snap) => {
       if (!snap.exists()) {
+        roomAlive = false;
         if (onRoomDeleted) onRoomDeleted();
         return;
       }
-      if (onRoomUpdate) onRoomUpdate(snap.val());
+      meta.hostUid = snap.val();
+      emitMeta();
     });
-    this.unsubscribers.push(unsubRoom);
+    this.unsubscribers.push(unsubHost);
+
+    const unsubStatus = onValue(ref(db, `${base}/status`), (snap) => {
+      if (!roomAlive || !snap.exists()) return;
+      meta.status = snap.val();
+      emitMeta();
+    });
+    const unsubMatchSeq = onValue(ref(db, `${base}/matchSeq`), (snap) => {
+      if (!roomAlive || !snap.exists()) return;
+      meta.matchSeq = snap.val();
+      emitMeta();
+    });
+    const unsubConfig = onValue(ref(db, `${base}/config`), (snap) => {
+      if (!roomAlive || !snap.exists()) return;
+      meta.config = snap.val();
+      emitMeta();
+    });
+    const unsubColors = onValue(ref(db, `${base}/usedColors`), (snap) => {
+      if (!roomAlive) return;
+      meta.usedColors = snap.exists() ? snap.val() : {};
+      emitMeta();
+    });
+    const unsubPlayers = onValue(ref(db, `${base}/players`), (snap) => {
+      if (!roomAlive) return;
+      meta.players = snap.exists() ? snap.val() : {};
+      emitMeta();
+    });
+    this.unsubscribers.push(unsubStatus, unsubMatchSeq, unsubConfig, unsubColors, unsubPlayers);
 
     if (onInputsUpdate) {
-      const unsubInputs = onValue(ref(db, `${ROOT_PATH}/${roomCode}/inputs`), (snap) => {
+      const unsubInputs = onValue(ref(db, `${base}/inputs`), (snap) => {
+        if (!roomAlive) return;
         onInputsUpdate(snap.exists() ? snap.val() : {});
       });
       this.unsubscribers.push(unsubInputs);
     }
 
     if (onStateUpdate) {
-      const unsubState = onValue(ref(db, `${ROOT_PATH}/${roomCode}/state`), (snap) => {
+      const unsubState = onValue(ref(db, `${base}/state`), (snap) => {
+        if (!roomAlive) return;
         if (snap.exists()) onStateUpdate(snap.val());
       });
       this.unsubscribers.push(unsubState);
