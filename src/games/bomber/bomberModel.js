@@ -621,19 +621,61 @@ export class BomberModel {
 
     const curX = Math.round(player.x);
     const curY = Math.round(player.y);
+    const offX = Math.abs(player.x - curX);
+    const offY = Math.abs(player.y - curY);
+
     const xOpen = !this._isTileBlockedForPlayer(curX + dx, curY, player.id);
     const yOpen = !this._isTileBlockedForPlayer(curX, curY + dy, player.id);
+
+    // Classic Boom Online pre-turn: if player holds 2 perpendicular keys (e.g. Right + Down),
+    // smoothly turn into the perpendicular axis as soon as its opening is aligned,
+    // otherwise keep gliding along the currently open corridor without dead-stopping!
+    const TURN_ALIGN_TOL = 0.28;
+    const isMovingHoriz = player.dir === 'left' || player.dir === 'right';
+    const isMovingVert = player.dir === 'up' || player.dir === 'down';
+
+    if (isMovingHoriz) {
+      if (yOpen && offX <= TURN_ALIGN_TOL) return { mx: 0, my: dy };
+      if (xOpen) return { mx: dx, my: 0 };
+      if (yOpen) return { mx: 0, my: dy };
+    } else if (isMovingVert) {
+      if (xOpen && offY <= TURN_ALIGN_TOL) return { mx: dx, my: 0 };
+      if (yOpen) return { mx: 0, my: dy };
+      if (xOpen) return { mx: dx, my: 0 };
+    }
 
     if (xOpen && !yOpen) return { mx: dx, my: 0 };
     if (yOpen && !xOpen) return { mx: 0, my: dy };
 
-    // Both open or both blocked: prefer axis closer to lane center or current facing
-    const offY = Math.abs(player.y - curY);
-    const offX = Math.abs(player.x - curX);
     if (offY < offX - 0.02) return { mx: dx, my: 0 };
     if (offX < offY - 0.02) return { mx: 0, my: dy };
-    if (player.dir === 'up' || player.dir === 'down') return { mx: 0, my: dy };
-    return { mx: dx, my: 0 };
+    return isMovingVert ? { mx: 0, my: dy } : { mx: dx, my: 0 };
+  }
+
+  _findOpenCornerSlide(curX, curY, dirX, dirY, player) {
+    // Check BOTH adjacent lanes when blocked so players never snag at exact tile centers
+    if (dirX !== 0) {
+      const candidates = [curY - 1, curY + 1]
+        .map((altY) => ({ alt: altY, dist: Math.abs(player.y - altY) }))
+        .filter(
+          (c) =>
+            c.dist <= 0.5 + CORNER_SLIDE_TOLERANCE &&
+            !this._isTileBlockedForPlayer(curX, c.alt, player.id) &&
+            !this._isTileBlockedForPlayer(curX + dirX, c.alt, player.id)
+        )
+        .sort((a, b) => a.dist - b.dist);
+      return candidates[0] || null;
+    }
+    const candidates = [curX - 1, curX + 1]
+      .map((altX) => ({ alt: altX, dist: Math.abs(player.x - altX) }))
+      .filter(
+        (c) =>
+          c.dist <= 0.5 + CORNER_SLIDE_TOLERANCE &&
+          !this._isTileBlockedForPlayer(c.alt, curY, player.id) &&
+          !this._isTileBlockedForPlayer(c.alt, curY + dirY, player.id)
+      )
+      .sort((a, b) => a.dist - b.dist);
+    return candidates[0] || null;
   }
 
   _movePlayer(player, rawDx, rawDy, dtSec, events = null, allowKick = true) {
@@ -655,48 +697,38 @@ export class BomberModel {
       const movingTowardCenter = (dx > 0 && player.x < curTileX - 0.001) || (dx < 0 && player.x > curTileX + 0.001);
 
       if (!aheadBlocked || movingTowardCenter) {
-        // Auto-center Y smoothly onto integer row
+        // Fast, silky lane auto-centering onto integer row
         const diffY = curTileY - player.y;
         if (Math.abs(diffY) <= LANE_SNAP_EPS) {
           player.y = curTileY;
         } else {
-          const nudge = Math.sign(diffY) * Math.min(Math.abs(diffY), dist * 1.25);
+          const nudge = Math.sign(diffY) * Math.min(Math.abs(diffY), dist * 1.65);
           player.y += nudge;
         }
 
-        let nextX = player.x + dx * dist;
+        // Smooth diagonal corner-glide: advance forward while finishing lane alignment
+        const offY = Math.abs(player.y - curTileY);
+        const forwardScale = offY <= 0.14 ? 1 : Math.max(0.55, 1 - offY * 0.7);
+        let nextX = player.x + dx * dist * forwardScale;
         if (aheadBlocked) {
-          // Stop flush at exact integer tile center — never encroach into wall block
           nextX = dx > 0 ? Math.min(nextX, curTileX) : Math.max(nextX, curTileX);
         }
 
-        // Prevent clipping adjacent wall corner while still sliding into lane center
-        if (Math.abs(player.y - curTileY) <= 0.08 || this._canOccupy(nextX, player.y, player.id)) {
+        if (offY <= 0.22 || this._canOccupy(nextX, player.y, player.id)) {
           player.x = nextX;
         } else {
-          const clampedX = dx > 0 ? Math.min(nextX, curTileX) : Math.max(nextX, curTileX);
-          if (this._canOccupy(clampedX, player.y, player.id)) {
-            player.x = clampedX;
-          }
+          player.x = dx > 0 ? Math.min(nextX, curTileX) : Math.max(nextX, curTileX);
         }
       } else {
-        // Directly facing a blocked tile at (curTileX + dx, curTileY)
         if (allowKick && events) {
           this._tryKickBomb(player, dx, 0, events);
         }
 
-        // Corner-assist: check if an adjacent open corridor is within tolerance
-        const altY = player.y < curTileY ? curTileY - 1 : curTileY + 1;
-        const distToAlt = Math.abs(player.y - altY);
-        if (
-          distToAlt <= 0.5 + CORNER_SLIDE_TOLERANCE &&
-          !this._isTileBlockedForPlayer(curTileX, altY, player.id) &&
-          !this._isTileBlockedForPlayer(curTileX + dx, altY, player.id)
-        ) {
-          const nudge = Math.sign(altY - player.y) * Math.min(distToAlt, dist * 1.2);
+        const slide = this._findOpenCornerSlide(curTileX, curTileY, dx, 0, player);
+        if (slide) {
+          const nudge = Math.sign(slide.alt - player.y) * Math.min(slide.dist, dist * 1.45);
           player.y += nudge;
         } else {
-          // Snap flush to tile center so player never encroaches into wall
           player.x = curTileX;
         }
       }
@@ -708,41 +740,35 @@ export class BomberModel {
       const movingTowardCenter = (dy > 0 && player.y < curTileY - 0.001) || (dy < 0 && player.y > curTileY + 0.001);
 
       if (!aheadBlocked || movingTowardCenter) {
-        // Auto-center X smoothly onto integer column
+        // Fast, silky lane auto-centering onto integer column
         const diffX = curTileX - player.x;
         if (Math.abs(diffX) <= LANE_SNAP_EPS) {
           player.x = curTileX;
         } else {
-          const nudge = Math.sign(diffX) * Math.min(Math.abs(diffX), dist * 1.25);
+          const nudge = Math.sign(diffX) * Math.min(Math.abs(diffX), dist * 1.65);
           player.x += nudge;
         }
 
-        let nextY = player.y + dy * dist;
+        const offX = Math.abs(player.x - curTileX);
+        const forwardScale = offX <= 0.14 ? 1 : Math.max(0.55, 1 - offX * 0.7);
+        let nextY = player.y + dy * dist * forwardScale;
         if (aheadBlocked) {
           nextY = dy > 0 ? Math.min(nextY, curTileY) : Math.max(nextY, curTileY);
         }
 
-        if (Math.abs(player.x - curTileX) <= 0.08 || this._canOccupy(player.x, nextY, player.id)) {
+        if (offX <= 0.22 || this._canOccupy(player.x, nextY, player.id)) {
           player.y = nextY;
         } else {
-          const clampedY = dy > 0 ? Math.min(nextY, curTileY) : Math.max(nextY, curTileY);
-          if (this._canOccupy(player.x, clampedY, player.id)) {
-            player.y = clampedY;
-          }
+          player.y = dy > 0 ? Math.min(nextY, curTileY) : Math.max(nextY, curTileY);
         }
       } else {
         if (allowKick && events) {
           this._tryKickBomb(player, 0, dy, events);
         }
 
-        const altX = player.x < curTileX ? curTileX - 1 : curTileX + 1;
-        const distToAlt = Math.abs(player.x - altX);
-        if (
-          distToAlt <= 0.5 + CORNER_SLIDE_TOLERANCE &&
-          !this._isTileBlockedForPlayer(altX, curTileY, player.id) &&
-          !this._isTileBlockedForPlayer(altX, curTileY + dy, player.id)
-        ) {
-          const nudge = Math.sign(altX - player.x) * Math.min(distToAlt, dist * 1.2);
+        const slide = this._findOpenCornerSlide(curTileX, curTileY, 0, dy, player);
+        if (slide) {
+          const nudge = Math.sign(slide.alt - player.x) * Math.min(slide.dist, dist * 1.45);
           player.x += nudge;
         } else {
           player.y = curTileY;

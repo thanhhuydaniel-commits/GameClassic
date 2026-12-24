@@ -531,6 +531,7 @@ export class BomberView {
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
+    if (this._playerAnim) this._playerAnim.clear();
   }
 
   spawnBrickDebris(gx, gy, mapId) {
@@ -1080,6 +1081,45 @@ export class BomberView {
     const cy = (p.y + 0.5) * TILE_PX;
     const colorInfo = COLOR_BY_ID[p.color] || PLAYER_COLORS[0];
 
+    // Game-feel walk cycle: subtle squash-and-stretch, bouncy stride & tiny dust puffs (visual only)
+    if (!this._playerAnim) this._playerAnim = new Map();
+    let anim = this._playerAnim.get(p.id);
+    if (!anim) {
+      anim = { lastX: p.x, lastY: p.y, walkPhase: 0, moveBlend: 0, dustAccum: 0 };
+      this._playerAnim.set(p.id, anim);
+    }
+    const moved = Math.hypot(p.x - anim.lastX, p.y - anim.lastY);
+    anim.lastX = p.x;
+    anim.lastY = p.y;
+    const movingNow = moved > 0.002 && moved < 1.2;
+    if (movingNow) {
+      anim.walkPhase += moved * 12.5;
+      anim.moveBlend = Math.min(1, anim.moveBlend + 0.25);
+      anim.dustAccum += moved;
+      if (!this.reducedMotion && anim.dustAccum >= 0.65 && this.particles.length < 70) {
+        anim.dustAccum = 0;
+        this.particles.push({
+          x: cx + (Math.random() - 0.5) * 10,
+          y: cy + 16,
+          vx: (Math.random() - 0.5) * 24,
+          vy: -12 - Math.random() * 14,
+          size: 4 + Math.random() * 3,
+          rot: Math.random() * Math.PI,
+          vrot: (Math.random() - 0.5) * 4,
+          color: 'rgba(255, 255, 255, 0.75)',
+          life: 220,
+          maxLife: 220,
+        });
+      }
+    } else {
+      anim.moveBlend = Math.max(0, anim.moveBlend - 0.18);
+    }
+
+    const bobY = this.reducedMotion ? 0 : -Math.abs(Math.sin(anim.walkPhase)) * 3.2 * anim.moveBlend;
+    const stride = this.reducedMotion ? 0 : Math.sin(anim.walkPhase * 2) * 0.055 * anim.moveBlend;
+    const scaleX = 1 + (p.dir === 'left' || p.dir === 'right' ? 0.04 * anim.moveBlend : 0) - stride;
+    const scaleY = 1 + (p.dir === 'up' || p.dir === 'down' ? 0.04 * anim.moveBlend : 0) + stride;
+
     ctx.save();
 
     // Invulnerability blink after shield break
@@ -1087,10 +1127,11 @@ export class BomberView {
       ctx.globalAlpha = 0.42;
     }
 
-    // Ground shadow
+    // Ground shadow (subtly shrinks on bounce peak)
+    const shadowScale = 1 - Math.abs(bobY) * 0.04;
     ctx.fillStyle = 'rgba(22, 33, 62, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 18, 16, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 18, 16 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Local player gold indicator ring (fits strictly inside 60x60 tile block)
@@ -1102,9 +1143,14 @@ export class BomberView {
       ctx.stroke();
     }
 
+    // Apply lively bounce + squash-and-stretch to character body
+    ctx.save();
+    ctx.translate(cx, cy + bobY);
+    ctx.scale(scaleX, scaleY);
+
     // Character body (fits strictly inside 60x60 tile block without clipping neighbor walls)
     ctx.beginPath();
-    ctx.arc(cx, cy, 19, 0, Math.PI * 2);
+    ctx.arc(0, 0, 19, 0, Math.PI * 2);
     ctx.fillStyle = colorInfo.hex;
     ctx.fill();
     ctx.lineWidth = 3;
@@ -1119,7 +1165,7 @@ export class BomberView {
     else if (p.dir === 'left') ox = -4.5;
     else if (p.dir === 'right') ox = 4.5;
 
-    drawRoundedRect(ctx, cx - 10.5 + ox, cy - 5.5 + oy, 21, 11, 5.5);
+    drawRoundedRect(ctx, -10.5 + ox, -5.5 + oy, 21, 11, 5.5);
     ctx.fillStyle = '#fff7ed';
     ctx.fill();
     ctx.lineWidth = 2;
@@ -1129,15 +1175,16 @@ export class BomberView {
     // Eyes
     ctx.fillStyle = '#16213e';
     ctx.beginPath();
-    ctx.arc(cx - 3.8 + ox * 1.12, cy + oy, 2.2, 0, Math.PI * 2);
-    ctx.arc(cx + 3.8 + ox * 1.12, cy + oy, 2.2, 0, Math.PI * 2);
+    ctx.arc(-3.8 + ox * 1.12, oy, 2.2, 0, Math.PI * 2);
+    ctx.arc(3.8 + ox * 1.12, oy, 2.2, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
     // Energy Shield Aura Bubble when p.hasShield === true
     if (p.hasShield) {
       const shieldR = 23.8 + (this.reducedMotion ? 0 : Math.sin(nowMs / 190) * 1.4);
       ctx.beginPath();
-      ctx.arc(cx, cy, shieldR, 0, Math.PI * 2);
+      ctx.arc(cx, cy + bobY * 0.5, shieldR, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
       ctx.fill();
       ctx.lineWidth = 2.4;
@@ -1149,7 +1196,7 @@ export class BomberView {
     const shortName = String(p.name || '').slice(0, 10);
     ctx.font = '800 11px "Nunito", sans-serif';
     const tw = Math.min(74, ctx.measureText(shortName).width + 10);
-    const pillY = cy - 36;
+    const pillY = cy - 36 + bobY * 0.6;
     drawRoundedRect(ctx, cx - tw / 2, pillY, tw, 16, 8);
     ctx.fillStyle = isMe ? '#ffd23f' : 'rgba(255, 255, 255, 0.92)';
     ctx.fill();

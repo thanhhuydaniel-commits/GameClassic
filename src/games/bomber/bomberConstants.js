@@ -15,9 +15,9 @@ export const INTERMISSION_DURATION_MS = 2600;
 export const SHIELD_INVULN_MS = 1200;
 export const BOMB_SLIDE_SPEED = 9.5; // tiles per second
 
-export const BASE_PLAYER_SPEED = 3.8; // tiles per second
+export const BASE_PLAYER_SPEED = 4.25; // tiles per second (snappy Boom Online feel)
 export const SPEED_STEP = 0.55;
-export const MAX_PLAYER_SPEED = 6.0;
+export const MAX_PLAYER_SPEED = 6.5;
 
 export const BASE_MAX_BOMBS = 1;
 export const MAX_BOMBS_CAP = 5;

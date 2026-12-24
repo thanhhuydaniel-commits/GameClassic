@@ -281,12 +281,24 @@ export class BomberController {
   }
 
   _getCurrentDirectionVector() {
-    const activeDir = this.touchDir || this.pressedDirs[this.pressedDirs.length - 1] || null;
-    if (activeDir === 'up') return { dx: 0, dy: -1 };
-    if (activeDir === 'down') return { dx: 0, dy: 1 };
-    if (activeDir === 'left') return { dx: -1, dy: 0 };
-    if (activeDir === 'right') return { dx: 1, dy: 0 };
-    return { dx: 0, dy: 0 };
+    if (this.touchDir) {
+      if (this.touchDir === 'up') return { dx: 0, dy: -1 };
+      if (this.touchDir === 'down') return { dx: 0, dy: 1 };
+      if (this.touchDir === 'left') return { dx: -1, dy: 0 };
+      if (this.touchDir === 'right') return { dx: 1, dy: 0 };
+    }
+
+    // Support smooth 2-key corner pre-turning (e.g. holding D + S glides around corners seamlessly)
+    let dx = 0;
+    let dy = 0;
+    for (let i = 0; i < this.pressedDirs.length; i += 1) {
+      const d = this.pressedDirs[i];
+      if (d === 'left') dx = -1;
+      else if (d === 'right') dx = 1;
+      else if (d === 'up') dy = -1;
+      else if (d === 'down') dy = 1;
+    }
+    return { dx, dy };
   }
 
   _stopLoop() {
