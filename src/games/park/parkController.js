@@ -92,7 +92,7 @@ export class ParkController {
       sound.playUiTap();
       this.startLevel = levelIndex;
       this._syncSetupUI();
-      if (this.roomService.roomCode && this.roomService.isHost) {
+      if (this.roomService.activeRoomCode && this.roomService.isHost) {
         this.roomService.updateConfig({ startLevel: this.startLevel }).catch(() => {});
       }
     });
@@ -209,7 +209,7 @@ export class ParkController {
 
   setMode(mode) {
     if (this.mode === mode) return;
-    if (this.roomService.roomCode) {
+    if (this.roomService.activeRoomCode) {
       this.leaveOnlineRoom(true);
     }
     this.mode = mode;
@@ -219,7 +219,7 @@ export class ParkController {
 
   _syncSetupUI() {
     this.view.setModeUI(this.mode);
-    const inRoomAsGuest = Boolean(this.roomService.roomCode && !this.roomService.isHost);
+    const inRoomAsGuest = Boolean(this.roomService.activeRoomCode && !this.roomService.isHost);
     this.view.renderLevelPicker(this.startLevel, inRoomAsGuest);
     this.view.renderColorPalette(this.view.colorPalette, this.selectedColor);
     this.view.setFirebaseAvailability(this.roomService.isAvailable());
@@ -227,7 +227,7 @@ export class ParkController {
 
   async _handleColorSelect(colorId, scope) {
     this.selectedColor = colorId;
-    if (scope === 'waiting' && this.roomService.roomCode) {
+    if (scope === 'waiting' && this.roomService.activeRoomCode) {
       try {
         await this.roomService.changeColor(colorId);
       } catch (err) {
@@ -344,7 +344,7 @@ export class ParkController {
   _onOnlineRoomUpdate(roomData) {
     if (!roomData) return;
     this.onlineRoomData = roomData;
-    const myUid = this.roomService.uid;
+    const myUid = this.roomService.myUid;
     const isHost = roomData.hostUid === myUid;
 
     if (typeof roomData.config?.startLevel === 'number' && !isHost) {
@@ -359,7 +359,7 @@ export class ParkController {
         this.view.showScreen('setup');
       }
       this.view.renderWaitingRoom({
-        roomCode: this.roomService.roomCode,
+        roomCode: this.roomService.activeRoomCode,
         roomData,
         localUid: myUid,
         isHost,
@@ -390,9 +390,10 @@ export class ParkController {
     }
 
     if (roomData.status === 'finished') {
-      const players = Object.keys(roomData.players || {});
-      const votes = Object.values(roomData.rematchVotes || {}).filter(Boolean).length;
-      const myVoted = Boolean(roomData.rematchVotes?.[myUid]);
+      const playersMap = roomData.players || {};
+      const players = Object.keys(playersMap);
+      const votes = Object.values(playersMap).filter((p) => Boolean(p?.rematch)).length;
+      const myVoted = Boolean(playersMap[myUid]?.rematch);
       if (this.screen !== 'result') {
         this._stopLoops();
         this.screen = 'result';
@@ -413,7 +414,7 @@ export class ParkController {
   }
 
   async _handleToggleReady() {
-    const me = this.onlineRoomData?.players?.[this.roomService.uid];
+    const me = this.onlineRoomData?.players?.[this.roomService.myUid];
     if (!me) return;
     try {
       await this.roomService.setReady(!me.ready);
@@ -461,7 +462,7 @@ export class ParkController {
   }
 
   async _copyInviteLink() {
-    const code = this.roomService.roomCode;
+    const code = this.roomService.activeRoomCode;
     if (!code) return;
     const url = `${window.location.origin}${window.location.pathname}?game=park&room=${code}`;
     try {
@@ -474,7 +475,7 @@ export class ParkController {
 
   leaveOnlineRoom(silent = false) {
     this._stopLoops();
-    const hadRoom = Boolean(this.roomService.roomCode);
+    const hadRoom = Boolean(this.roomService.activeRoomCode);
     this.roomService.leaveRoom().catch(() => {});
     this.onlineRoomData = null;
     this.remoteInputs = {};
@@ -602,7 +603,7 @@ export class ParkController {
     }
 
     // Online Host: own input + all remote guest inputs
-    const myUid = this.roomService.uid;
+    const myUid = this.roomService.myUid;
     this.model.setPlayerInput(myUid, this._readSingleOnlineInput());
 
     for (const [uid, inp] of Object.entries(this.remoteInputs || {})) {
@@ -754,9 +755,10 @@ export class ParkController {
     const state = this.model.getState();
 
     if (this.mode === 'online') {
-      const players = Object.keys(this.onlineRoomData?.players || {});
-      const votes = Object.values(this.onlineRoomData?.rematchVotes || {}).filter(Boolean).length;
-      const myVoted = Boolean(this.onlineRoomData?.rematchVotes?.[this.roomService.uid]);
+      const playersMap = this.onlineRoomData?.players || {};
+      const players = Object.keys(playersMap);
+      const votes = Object.values(playersMap).filter((p) => Boolean(p?.rematch)).length;
+      const myVoted = Boolean(playersMap[this.roomService.myUid]?.rematch);
       this.view.renderResult(state, {
         isOnline: true,
         rematchVotes: votes,
@@ -774,7 +776,7 @@ export class ParkController {
       this._startLocalMatch();
       return;
     }
-    const myVoted = Boolean(this.onlineRoomData?.rematchVotes?.[this.roomService.uid]);
+    const myVoted = Boolean(this.onlineRoomData?.players?.[this.roomService.myUid]?.rematch);
     try {
       await this.roomService.setRematch(!myVoted);
     } catch (err) {
@@ -795,7 +797,7 @@ export class ParkController {
 
   _exitToSetup() {
     this._stopLoops();
-    if (this.mode === 'online' && this.roomService.roomCode) {
+    if (this.mode === 'online' && this.roomService.activeRoomCode) {
       this.leaveOnlineRoom(false);
     }
     this.openSetupScreen();
