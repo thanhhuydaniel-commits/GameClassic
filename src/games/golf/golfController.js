@@ -388,12 +388,12 @@ export class GolfController {
     if (this.mode === 'bot' || this.roomService.isHost) {
       const ok = this.model.shootBall(myId, aim.vx, aim.vy);
       if (ok) {
-        sound.playMove('X');
+        sound.playGolfPutt(aim.powerRatio);
       }
     } else {
       // Online Guest sends shot immediately via P2P DataChannel (<5ms) or Firebase fallback
       this.localShotSeq += 1;
-      sound.playMove('X');
+      sound.playGolfPutt(aim.powerRatio);
       this.roomService.sendShot({
         holeIndex: this.model.getState().holeIndex,
         shotSeq: this.localShotSeq,
@@ -673,30 +673,30 @@ export class GolfController {
       if (ev.type === 'bounce' || ev.type === 'ball_hit') {
         if (ev.x != null && ev.y != null) this.view.spawnBounceSparks(ev.x, ev.y);
         if (ev.playerId === myId || ev.type === 'ball_hit') {
-          sound.playUiTap();
+          sound.playGolfBounce(ev.type === 'ball_hit');
           this.view.addTrauma(0.14);
         }
       } else if (ev.type === 'boost') {
-        if (ev.playerId === myId) sound.playTargetHit(2);
+        if (ev.playerId === myId) sound.playGolfBoost();
       } else if (ev.type === 'water') {
         this.view.spawnSplash(ev.x, ev.y);
         if (ev.playerId === myId) {
-          sound.playBombHit();
+          sound.playGolfWater();
           this.view.addTrauma(0.32);
           this.view.showCallout('RƠI NƯỚC! +1 GẬY', 'warn');
         }
       } else if (ev.type === 'portal') {
         this.view.spawnPortalBurst(ev.x, ev.y, ev.color);
-        if (ev.playerId === myId) sound.playTargetHit(3);
+        if (ev.playerId === myId) sound.playGolfPortal();
       } else if (ev.type === 'holed') {
         this.view.spawnConfetti(ev.x, ev.y);
         if (ev.playerId === myId) {
-          sound.playWin();
           const callout = getStrokeCallout(ev.strokes, ev.par);
+          sound.playGolfCup(callout.tier);
           this.view.showCallout(callout.label, callout.tier);
         }
-      } else if (ev.type === 'hole_end' || ev.type === 'match_end') {
-        sound.playWin();
+      } else if (ev.type === 'match_end') {
+        setTimeout(() => sound.playWin(), 280);
       }
     });
   }
@@ -782,8 +782,8 @@ export class GolfController {
       if (!prev.holed && p.holed && nextState.hole?.cup) {
         this.view.spawnConfetti(nextState.hole.cup.x, nextState.hole.cup.y);
         if (p.id === myUid) {
-          sound.playWin();
           const callout = getStrokeCallout(p.strokes, nextState.hole.par);
+          sound.playGolfCup(callout.tier);
           this.view.showCallout(callout.label, callout.tier);
         }
       }

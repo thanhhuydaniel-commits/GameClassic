@@ -803,16 +803,19 @@ export class BomberController {
   _handleModelEvents(events = []) {
     events.forEach((ev) => {
       if (ev.type === 'bomb_placed') {
-        sound.playMove('X');
+        sound.playBombPlace();
       } else if (ev.type === 'brick_break') {
+        sound.playBrickBreak();
         this.view.spawnBrickDebris(ev.x, ev.y, ev.mapId);
       } else if (ev.type === 'explode') {
-        sound.playBombHit();
+        sound.playExplosion(Boolean(ev.pierce));
         this.view.triggerShake();
         this.view.spawnShockwave(ev.x, ev.y, Boolean(ev.pierce));
       } else if (ev.type === 'pickup') {
-        sound.playTargetHit(3);
-        const meta = POWERUP_META?.[ev.powerupType || ev.itemType];
+        const itemType = ev.powerupType || ev.itemType;
+        const isSkill = itemType === 'shield' || itemType === 'kick' || itemType === 'pierce';
+        sound.playPowerup(isSkill);
+        const meta = POWERUP_META?.[itemType];
         this.view.spawnFloatingText(
           ev.x,
           ev.y,
@@ -820,14 +823,14 @@ export class BomberController {
           meta?.hex || '#ffd23f'
         );
       } else if (ev.type === 'shield_break') {
-        sound.playTargetHit(1);
+        sound.playShieldBreak();
         this.view.spawnShieldBurst(ev.x, ev.y);
         this.view.spawnFloatingText(ev.x, ev.y, 'VỠ KHIÊN!', '#38bdf8');
       } else if (ev.type === 'bomb_kicked') {
-        sound.playMove('O');
+        sound.playBombKick();
         this.view.spawnFloatingText(ev.x, ev.y, 'ĐÁ BOM!', '#d8b4fe');
       } else if (ev.type === 'kill') {
-        sound.playTargetHit(2);
+        sound.playPlayerEliminated();
       } else if (ev.type === 'round_end' || ev.type === 'match_end') {
         sound.playWin();
       }
@@ -841,6 +844,7 @@ export class BomberController {
     }
 
     // Detect broken soft bricks
+    let brokeBrick = false;
     if (prevState.grid && nextState.grid) {
       for (let y = 0; y < prevState.grid.length; y += 1) {
         for (let x = 0; x < prevState.grid[y].length; x += 1) {
@@ -848,10 +852,19 @@ export class BomberController {
             prevState.grid[y][x] === TILE_TYPES.SOFT &&
             nextState.grid[y][x] === TILE_TYPES.EMPTY
           ) {
+            brokeBrick = true;
             this.view.spawnBrickDebris(x, y, nextState.mapId);
           }
         }
       }
+    }
+    if (brokeBrick) {
+      sound.playBrickBreak();
+    }
+
+    // Detect newly placed bombs
+    if ((nextState.bombs?.length || 0) > (prevState.bombs?.length || 0)) {
+      sound.playBombPlace();
     }
 
     // Detect new explosions
@@ -859,31 +872,33 @@ export class BomberController {
     const nextExpCount = nextState.explosions?.length || 0;
     if (nextExpCount > prevExpCount && nextState.explosions?.length) {
       const center = nextState.explosions.find((e) => e.kind === 'center') || nextState.explosions[0];
-      sound.playBombHit();
+      sound.playExplosion(Boolean(center.pierce));
       this.view.triggerShake();
       this.view.spawnShockwave(center.x, center.y, Boolean(center.pierce));
     }
 
-    // Detect shield breaks & new skills on players
+    // Detect shield breaks, new skills, upgrades & eliminations on players
     const prevById = new Map((prevState.players || []).map((p) => [p.id, p]));
     (nextState.players || []).forEach((p) => {
       const prev = prevById.get(p.id);
       if (!prev) return;
-      if (prev.hasShield && !p.hasShield && p.alive) {
-        sound.playTargetHit(1);
+      if (prev.alive && !p.alive) {
+        sound.playPlayerEliminated();
+      } else if (prev.hasShield && !p.hasShield && p.alive) {
+        sound.playShieldBreak();
         this.view.spawnShieldBurst(p.x, p.y);
         this.view.spawnFloatingText(p.x, p.y, 'VỠ KHIÊN!', '#38bdf8');
       } else if (!prev.hasShield && p.hasShield) {
-        sound.playTargetHit(3);
+        sound.playPowerup(true);
         this.view.spawnFloatingText(p.x, p.y, '+KHIÊN!', '#38bdf8');
       } else if (!prev.canKick && p.canKick) {
-        sound.playTargetHit(3);
+        sound.playPowerup(true);
         this.view.spawnFloatingText(p.x, p.y, 'ĐÁ BOM!', '#d8b4fe');
       } else if (!prev.hasPierce && p.hasPierce) {
-        sound.playTargetHit(3);
+        sound.playPowerup(true);
         this.view.spawnFloatingText(p.x, p.y, 'XUYÊN PHÁ!', '#fda4af');
       } else if (p.maxBombs > prev.maxBombs || p.range > prev.range || p.speed > prev.speed) {
-        sound.playTargetHit(3);
+        sound.playPowerup(false);
       }
     });
   }

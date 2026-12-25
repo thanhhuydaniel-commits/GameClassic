@@ -449,8 +449,10 @@ export class CaroController {
     if (result.winner && result.winner !== 'DRAW') {
       this.view.highlightWinningLine(result.winningLine);
       sound.playWin();
+    } else if (result.winner === 'DRAW') {
+      sound.playDraw();
     } else {
-      sound.playMove(move.player);
+      sound.playCaroPlace(move.player);
     }
 
     this._syncPlayStatus();
@@ -477,11 +479,11 @@ export class CaroController {
           this.view.highlightWinningLine(result.winningLine);
           sound.playWin();
         } else {
-          sound.playMove(result.move.player);
+          sound.playDraw();
         }
         this.view.updatePlayActions({ mode: 'offline', matchActive: false });
       } else {
-        sound.playMove(result.move.player);
+        sound.playCaroPlace(result.move.player);
       }
 
       this._syncPlayStatus();
@@ -508,8 +510,10 @@ export class CaroController {
     if (result.winner && result.winner !== 'DRAW') {
       this.view.highlightWinningLine(result.winningLine);
       sound.playWin();
+    } else if (result.winner === 'DRAW') {
+      sound.playDraw();
     } else {
-      sound.playMove(player);
+      sound.playCaroPlace(player);
     }
 
     try {
@@ -547,14 +551,14 @@ export class CaroController {
         this.view.highlightWinningLine(result.winningLine);
         sound.playWin();
       } else {
-        sound.playMove('X');
+        sound.playDraw();
       }
       this.view.updatePlayActions({ mode: 'bot', matchActive: false });
       this._syncPlayStatus();
       return;
     }
 
-    sound.playMove('X');
+    sound.playCaroPlace('X');
     this.isBotThinking = true;
     this._syncPlayStatus();
 
@@ -585,11 +589,11 @@ export class CaroController {
             this.view.highlightWinningLine(botResult.winningLine);
             sound.playWin();
           } else {
-            sound.playMove('O');
+            sound.playDraw();
           }
           this.view.updatePlayActions({ mode: 'bot', matchActive: false });
         } else {
-          sound.playMove('O');
+          sound.playCaroPlace('O');
         }
       }
 

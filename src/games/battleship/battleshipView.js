@@ -8,53 +8,93 @@ import {
 } from './battleshipConstants.js';
 
 /**
- * Detailed top-down SVG warship illustration tuned for Sticker-Book Neo-Brutalist Ocean style.
+ * 5 distinct top-down naval SVG silhouettes in Sticker-Book Neo-Brutalist style.
  * Oriented horizontally in viewBox (size*40 x 40) and rotated cleanly when vertical.
  */
 function createWarshipSvg(ship) {
   const spec = SHIP_BY_ID[ship.id] || { color: '#334155', size: ship.size };
   const isVertical = ship.orientation === ORIENTATIONS.V;
-  const w = isVertical ? 40 : ship.size * 40;
-  const h = isVertical ? ship.size * 40 : 40;
-  const hullColor = ship.sunk ? '#334155' : spec.color;
-  const deckColor = ship.sunk ? '#1e293b' : '#f8fafc';
-  const stroke = '#16213e';
-
-  // Build horizontal ship inside (0..L, 0..40) and transform if vertical
   const L = ship.size * 40;
+  const w = isVertical ? 40 : L;
+  const h = isVertical ? L : 40;
+  const stroke = '#16213e';
+  const hullColor = ship.sunk ? '#475569' : spec.color;
+  const deckColor = ship.sunk ? '#1e293b' : '#f8fafc';
+  const accentColor = ship.sunk ? '#e11d48' : '#ffd23f';
   const transform = isVertical ? `translate(40, 0) rotate(90)` : '';
 
-  const turrets = [];
-  if (ship.size >= 5) {
-    // Aircraft Carrier runway deck + island
-    turrets.push(
-      `<line x1="22" y1="20" x2="${L - 22}" y2="20" stroke="#ffd23f" stroke-width="2.4" stroke-dasharray="8 6" />`,
-      `<rect x="${L * 0.56}" y="7" width="26" height="9" rx="2.5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />`
-    );
+  let body = '';
+
+  if (ship.id === 'carrier') {
+    // Flat-top Aircraft Carrier: angled flight deck, dashed runway, offset island
+    body = `
+      <path d="M10 6 H${L - 18} L${L - 6} 11 V29 L${L - 18} 34 H10 Q4 34 4 27 V13 Q4 6 10 6 Z"
+        fill="${hullColor}" stroke="${stroke}" stroke-width="2.8" stroke-linejoin="round" />
+      <path d="M12 10 H${L - 19} L${L - 10} 13.5 V26.5 L${L - 19} 30 H12 Z"
+        fill="rgba(15,23,42,0.22)" />
+      <line x1="18" y1="21" x2="${L - 20}" y2="21" stroke="${accentColor}" stroke-width="2.4" stroke-dasharray="8 6" stroke-linecap="round" />
+      <line x1="18" y1="14" x2="${L - 32}" y2="14" stroke="rgba(255,255,255,0.45)" stroke-width="1.4" stroke-dasharray="5 7" />
+      <rect x="${L * 0.56}" y="7" width="32" height="9" rx="2.5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <circle cx="${L * 0.56 + 9}" cy="11.5" r="2" fill="${stroke}" />
+      <rect x="${L * 0.56 + 16}" y="9.5" width="11" height="4" rx="1" fill="${accentColor}" stroke="${stroke}" stroke-width="1.2" />
+    `;
+  } else if (ship.id === 'battleship') {
+    // Armored Battleship: pointed bow, twin heavy turrets fore & aft, tiered bridge
+    body = `
+      <path d="M14 7 H${L - 30} Q${L - 14} 7 ${L - 4} 20 Q${L - 14} 33 ${L - 30} 33 H14 Q5 33 5 20 Q5 7 14 7 Z"
+        fill="${hullColor}" stroke="${stroke}" stroke-width="2.8" stroke-linejoin="round" />
+      <path d="M16 11 H${L - 32} Q${L - 18} 11 ${L - 10} 20 Q${L - 18} 29 ${L - 32} 29 H16 Z"
+        fill="rgba(255,255,255,0.18)" />
+      <rect x="64" y="10.5" width="32" height="19" rx="4" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <rect x="72" y="14" width="16" height="12" rx="2.5" fill="${hullColor}" stroke="${stroke}" stroke-width="1.6" />
+      <circle cx="38" cy="20" r="6" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <line x1="34" y1="18" x2="21" y2="18" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" />
+      <line x1="34" y1="22" x2="21" y2="22" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" />
+      <circle cx="${L - 38}" cy="20" r="6" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <line x1="${L - 34}" y1="18" x2="${L - 21}" y2="18" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" />
+      <line x1="${L - 34}" y1="22" x2="${L - 21}" y2="22" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" />
+    `;
+  } else if (ship.id === 'submarine') {
+    // Teardrop Submarine: rounded nose, conning tower sail, dive planes & tail fins
+    body = `
+      <rect x="11" y="5" width="7" height="30" rx="2.5" fill="${hullColor}" stroke="${stroke}" stroke-width="2.2" />
+      <rect x="${L - 33}" y="4" width="8" height="32" rx="3" fill="${hullColor}" stroke="${stroke}" stroke-width="2.2" />
+      <path d="M16 9 H${L - 28} Q${L - 5} 9 ${L - 5} 20 Q${L - 5} 31 ${L - 28} 31 H16 Q4 31 4 20 Q4 9 16 9 Z"
+        fill="${hullColor}" stroke="${stroke}" stroke-width="2.8" stroke-linejoin="round" />
+      <path d="M18 13 H${L - 30} Q${L - 14} 13 ${L - 12} 17 H18 Z"
+        fill="rgba(255,255,255,0.22)" />
+      <rect x="${L * 0.44}" y="14" width="24" height="12" rx="6" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <circle cx="${L * 0.44 + 16}" cy="20" r="2.6" fill="${accentColor}" stroke="${stroke}" stroke-width="1.4" />
+    `;
+  } else if (ship.id === 'cruiser') {
+    // Sleek Cruiser: sharp bow, fore turret, bridge & circular radar dome
+    body = `
+      <path d="M12 8 H${L - 26} Q${L - 10} 8 ${L - 4} 20 Q${L - 10} 32 ${L - 26} 32 H12 Q5 32 5 20 Q5 8 12 8 Z"
+        fill="${hullColor}" stroke="${stroke}" stroke-width="2.8" stroke-linejoin="round" />
+      <path d="M14 12 H${L - 28} Q${L - 14} 12 ${L - 10} 20 Q${L - 14} 28 ${L - 28} 28 H14 Z"
+        fill="rgba(255,255,255,0.18)" />
+      <rect x="44" y="12" width="24" height="16" rx="3.5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <circle cx="28" cy="20" r="5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <line x1="25" y1="20" x2="14" y2="20" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" />
+      <circle cx="${L - 28}" cy="20" r="6" fill="${accentColor}" stroke="${stroke}" stroke-width="2" />
+      <circle cx="${L - 28}" cy="20" r="2" fill="${stroke}" />
+    `;
   } else {
-    // Warship bridge + gun turrets
-    turrets.push(
-      `<rect x="${L * 0.42}" y="11" width="${Math.max(16, L * 0.22)}" height="18" rx="4" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />`,
-      `<circle cx="${L * 0.24}" cy="20" r="5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />`,
-      `<line x1="${L * 0.24}" y1="20" x2="${L * 0.24 - 10}" y2="20" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" />`
-    );
-    if (ship.size >= 3) {
-      turrets.push(
-        `<circle cx="${L * 0.78}" cy="20" r="4.5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />`,
-        `<line x1="${L * 0.78}" y1="20" x2="${L * 0.78 + 10}" y2="20" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" />`
-      );
-    }
+    // Compact Destroyer: agile hull, bow gun & bridge
+    body = `
+      <path d="M10 8 H${L - 22} Q${L - 8} 8 ${L - 4} 20 Q${L - 8} 32 ${L - 22} 32 H10 Q4 32 4 20 Q4 8 10 8 Z"
+        fill="${hullColor}" stroke="${stroke}" stroke-width="2.8" stroke-linejoin="round" />
+      <path d="M12 12 H${L - 24} Q${L - 13} 12 ${L - 10} 20 Q${L - 13} 28 ${L - 24} 28 H12 Z"
+        fill="rgba(255,255,255,0.2)" />
+      <rect x="14" y="13" width="22" height="14" rx="3.5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <circle cx="${L - 24}" cy="20" r="5" fill="${deckColor}" stroke="${stroke}" stroke-width="2" />
+      <line x1="${L - 20}" y1="20" x2="${L - 10}" y2="20" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" />
+    `;
   }
 
   return `
     <svg class="bs-ship-svg${ship.sunk ? ' is-sunk' : ''}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none" aria-hidden="true">
-      <g transform="${transform}">
-        <path d="M12 6 H${L - 24} Q${L - 4} 6 ${L - 4} 20 Q${L - 4} 34 ${L - 24} 34 H12 Q4 34 4 20 Q4 6 12 6 Z"
-          fill="${hullColor}" stroke="${stroke}" stroke-width="3" stroke-linejoin="round" />
-        <path d="M14 11 H${L - 26} Q${L - 12} 11 ${L - 12} 20 Q${L - 12} 29 ${L - 26} 29 H14 Z"
-          fill="rgba(255,255,255,0.16)" />
-        ${turrets.join('')}
-      </g>
+      <g transform="${transform}">${body}</g>
     </svg>
   `;
 }
@@ -335,8 +375,13 @@ export class BattleshipView {
     this.readyFireBtn.textContent = locked ? 'Đã sẵn sàng...' : 'Sẵn sàng khai hỏa';
     this.placeWaitMsgEl.hidden = !locked;
 
-    // Render 5-ship dock
+    // Render 5-ship dock with clear progress badge
     const placedIds = new Set((fleet || []).map((s) => s.id));
+    this.readyFireBtn.textContent = locked
+      ? 'Đã sẵn sàng...'
+      : isComplete
+        ? 'Sẵn sàng khai hỏa'
+        : `Đặt đủ tàu (${placedIds.size}/${FLEET_SHIPS.length})`;
     this.shipDockEl.innerHTML = FLEET_SHIPS.map((s) => {
       const isPlaced = placedIds.has(s.id);
       const isSelected = selectedShipId === s.id;
@@ -346,7 +391,7 @@ export class BattleshipView {
           <span class="bs-dock-name">${s.name}</span>
           <span class="bs-dock-meta">
             <span class="bs-size-dots" style="--ship-color:${s.color}">${dots}</span>
-            <span class="bs-dock-state">${isPlaced ? 'Đã đặt' : `${s.size} ô`}</span>
+            <span class="bs-dock-state">${isPlaced ? '✓ Xong' : `${s.size} ô`}</span>
           </span>
         </button>
       `;
@@ -439,6 +484,8 @@ export class BattleshipView {
     const lastShot = state.lastShot;
 
     this.enemyGridEl.classList.toggle('is-my-turn', Boolean(canFire));
+    this.enemyBoardCardEl.classList.toggle('is-active-board', state.phase === 'playing' && Boolean(canFire));
+    this.ownBoardCardEl.classList.toggle('is-active-board', state.phase === 'playing' && !canFire);
 
     for (let r = 0; r < GRID_SIZE; r += 1) {
       for (let c = 0; c < GRID_SIZE; c += 1) {
@@ -492,13 +539,21 @@ export class BattleshipView {
     el.innerHTML = FLEET_SHIPS.map((spec) => {
       const ship = ships.find((s) => s.id === spec.id);
       const isSunk = Boolean(ship?.sunk);
-      return `<span class="bs-fleet-chip${isSunk ? ' is-sunk' : ''}">${spec.short} (${spec.size})</span>`;
+      const pips = Array.from({ length: spec.size }, () => '<span class="bs-chip-pip"></span>').join('');
+      return `
+        <span class="bs-fleet-chip${isSunk ? ' is-sunk' : ''}" style="--ship-color:${spec.color}">
+          <span class="bs-chip-pips" aria-hidden="true">${pips}</span>
+          <span>${spec.short}</span>
+        </span>
+      `;
     }).join('');
   }
 
   updateBattleStatus({ text, tone = 'my', isWin = false }) {
     this.statusTextEl.textContent = text;
     this.turnBannerEl.classList.toggle('turn-banner--win', Boolean(isWin));
+    this.turnBannerEl.classList.toggle('bs-turn-banner--my', !isWin && tone === 'my');
+    this.turnBannerEl.classList.toggle('bs-turn-banner--enemy', !isWin && tone === 'enemy');
     this.turnIndicatorEl.className = `turn-indicator bs-turn-dot bs-turn-dot--${tone}`;
   }
 

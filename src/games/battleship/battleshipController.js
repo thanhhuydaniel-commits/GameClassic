@@ -351,7 +351,7 @@ export class BattleshipController {
       return;
     }
 
-    sound.playMove('X');
+    sound.playShipPlace();
 
     // Auto-select next unplaced ship
     const updatedFleet = this.model.getState().fleets[this.myRole] || [];
@@ -527,16 +527,19 @@ export class BattleshipController {
 
   _handleShotFeedback(res, byMe) {
     if (res.result === 'sunk') {
-      sound.playWin();
+      sound.playShipSunk();
+      if (res.gameOver) {
+        setTimeout(() => (res.winner === this.myRole ? sound.playWin() : sound.playLose()), 380);
+      }
       this.view.triggerBoardShake(byMe ? 'enemy' : 'own');
       if (res.ship) {
         this.view.showSunkBanner(res.ship.name, byMe);
       }
     } else if (res.result === 'hit') {
-      sound.playBombHit();
+      sound.playShipHit();
       this.view.triggerBoardShake(byMe ? 'enemy' : 'own');
     } else {
-      sound.playMove(byMe ? 'O' : 'X');
+      sound.playWaterSplash();
     }
   }
 

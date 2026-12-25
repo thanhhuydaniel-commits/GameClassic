@@ -496,18 +496,30 @@ export class ChessController {
   _playMoveSound(result) {
     const { move, state } = result;
     if (state.status === 'checkmate') {
-      sound.playWin();
+      sound.playChessCheckmate();
+      return;
+    }
+    if (state.status === 'stalemate' || state.status === 'draw') {
+      sound.playDraw();
       return;
     }
     if (state.inCheckColor) {
-      sound.playTargetHit(3);
+      sound.playChessCheck();
+      return;
+    }
+    if (move.promotion) {
+      sound.playChessPromote();
+      return;
+    }
+    if (move.isCastle) {
+      sound.playChessCastle();
       return;
     }
     if (move.isCapture || move.isEnPassant) {
-      sound.playTargetHit(2);
+      sound.playChessCapture();
       return;
     }
-    sound.playMove(move.color === COLORS.WHITE ? 'X' : 'O');
+    sound.playChessMove(move.color);
   }
 
   _getInteractiveTurn(state) {

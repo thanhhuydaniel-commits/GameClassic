@@ -660,10 +660,10 @@ export class ParkController {
 
     // Subtle guest audio cues on major state transitions
     if (prevState && nextState) {
-      if (!prevState.key?.holderId && nextState.key?.holderId) sound.playTargetHit(2);
-      if (!prevState.door?.open && nextState.door?.open) sound.playTargetHit(3);
-      if (nextState.status === 'level_clear' && prevState.status !== 'level_clear') sound.playWin();
-      if (nextState.status === 'resetting' && prevState.status !== 'resetting') sound.playBombHit();
+      if (!prevState.key?.holderId && nextState.key?.holderId) sound.playParkKey();
+      if (!prevState.door?.open && nextState.door?.open) sound.playParkDoorOpen();
+      if (nextState.status === 'level_clear' && prevState.status !== 'level_clear') sound.playParkLevelClear();
+      if (nextState.status === 'resetting' && prevState.status !== 'resetting') sound.playParkReset();
     }
 
     if (nextState.status === 'finished') {
@@ -735,13 +735,15 @@ export class ParkController {
 
   _playEventsAudio(events) {
     for (const ev of events) {
-      if (ev.type === 'jump') sound.playMove('X');
-      else if (ev.type === 'spring') sound.playTargetHit(2);
-      else if (ev.type === 'button') sound.playUiTap();
-      else if (ev.type === 'key') sound.playTargetHit(2);
-      else if (ev.type === 'door_open' || ev.type === 'player_enter') sound.playTargetHit(3);
-      else if (ev.type === 'level_clear' || ev.type === 'match_clear') sound.playWin();
-      else if (ev.type === 'reset') sound.playBombHit();
+      if (ev.type === 'jump') sound.playParkJump();
+      else if (ev.type === 'spring') sound.playParkSpring();
+      else if (ev.type === 'button') sound.playParkButton();
+      else if (ev.type === 'key') sound.playParkKey();
+      else if (ev.type === 'door_open') sound.playParkDoorOpen();
+      else if (ev.type === 'player_enter') sound.playParkEnterDoor();
+      else if (ev.type === 'level_clear') sound.playParkLevelClear();
+      else if (ev.type === 'match_clear') sound.playWin();
+      else if (ev.type === 'reset') sound.playParkReset();
     }
   }
 
