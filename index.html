@@ -411,6 +411,48 @@
                 </svg>
               </button>
             </article>
+
+            <!-- Bui Park Card (CO-OP PUZZLE 2-6 PLAYERS) -->
+            <article class="game-card game-card--active" aria-labelledby="park-card-title">
+              <div class="game-card-media game-card-media--park">
+                <div class="card-sticker-row">
+                  <span class="sticker sticker--orange">Co-op</span>
+                  <span class="sticker sticker--mint">Đang mở</span>
+                </div>
+                <svg viewBox="0 0 132 132" fill="none" aria-hidden="true">
+                  <!-- Floor -->
+                  <rect x="14" y="102" width="104" height="14" rx="5" fill="#fb923c" stroke="#16213e" stroke-width="3" />
+                  <!-- Bottom blocky cat (coral) -->
+                  <path d="M36 74l6-11 6 11h14l6-11 6 11v28H36V74z" fill="#ef4444" stroke="#16213e" stroke-width="3" stroke-linejoin="round" />
+                  <circle cx="48" cy="84" r="2.6" fill="#16213e" />
+                  <circle cx="62" cy="84" r="2.6" fill="#16213e" />
+                  <!-- Top blocky cat (sky) stacked on head -->
+                  <path d="M40 44l5-10 5 10h10l5-10 5 10v24H40V44z" fill="#38bdf8" stroke="#16213e" stroke-width="3" stroke-linejoin="round" />
+                  <circle cx="50" cy="53" r="2.4" fill="#16213e" />
+                  <circle cx="61" cy="53" r="2.4" fill="#16213e" />
+                  <!-- Golden key -->
+                  <circle cx="96" cy="46" r="11" fill="#ffd23f" stroke="#16213e" stroke-width="3" />
+                  <circle cx="96" cy="46" r="4" fill="#fffdf7" stroke="#16213e" stroke-width="2" />
+                  <path d="M96 57v26M96 71h9M96 79h7" stroke="#16213e" stroke-width="3.5" stroke-linecap="round" />
+                </svg>
+              </div>
+
+              <div class="game-card-body">
+                <h3 id="park-card-title" class="game-card-title">Bui Park</h3>
+                <div class="chip-row" aria-label="Chế độ chơi">
+                  <span class="tag-chip">2–6 người</span>
+                  <span class="tag-chip">15 màn</span>
+                  <span class="tag-chip">Online</span>
+                </div>
+              </div>
+
+              <button type="button" id="play-park-btn" class="card-cta-bar">
+                <span>Vào chơi Bui Park</span>
+                <svg class="icon-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </article>
           </div>
         </section>
 
@@ -2175,6 +2217,232 @@
               <div class="waiting-actions">
                 <button type="button" id="golf-rematch-btn" class="btn btn--primary btn--lg btn--full">Chơi lại ngay</button>
                 <button type="button" id="golf-exit-result-btn" class="btn btn--ghost btn--full">Thoát trận</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= BUI PARK (CO-OP PUZZLE 2–6 PLAYERS — 15 LEVELS) ================= -->
+        <section id="park-view" class="game-view" hidden aria-labelledby="park-title">
+          <!-- STAGE 1: SETUP & ONLINE WAITING ROOM -->
+          <div id="park-setup-screen" class="caro-setup-screen">
+            <div class="setup-card setup-card--wide">
+              <div class="setup-top-bar">
+                <div class="setup-header">
+                  <button type="button" id="park-back-to-lobby-btn" class="btn btn--ghost btn--sm">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M19 12H5M11 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span>Sảnh</span>
+                  </button>
+                  <h1 id="park-title" class="game-heading">Bui Park</h1>
+                </div>
+
+                <div class="mode-switch" role="tablist" aria-label="Chế độ chơi Bui Park">
+                  <button type="button" id="park-mode-local-btn" class="mode-tab is-active" role="tab" aria-selected="true">
+                    Chung máy (2 người)
+                  </button>
+                  <button type="button" id="park-mode-online-btn" class="mode-tab" role="tab" aria-selected="false">
+                    Online (2–6 người)
+                  </button>
+                </div>
+              </div>
+
+              <div class="setup-grid-2col">
+                <!-- Left Column: Controls / Profile + Level Picker -->
+                <div class="setup-panel setup-section-box">
+                  <span class="setup-section-title">Người chơi &amp; Chọn màn</span>
+
+                  <div id="park-local-controls-box" class="park-key-guide">
+                    <div class="park-key-line">
+                      <span class="park-player-dot" style="background:#ef4444"></span>
+                      <strong>P1:</strong> <kbd>A</kbd>/<kbd>D</kbd> chạy · <kbd>W</kbd>/<kbd>Space</kbd> nhảy
+                    </div>
+                    <div class="park-key-line">
+                      <span class="park-player-dot" style="background:#38bdf8"></span>
+                      <strong>P2:</strong> <kbd>←</kbd>/<kbd>→</kbd> chạy · <kbd>↑</kbd> nhảy · <kbd>R</kbd> chơi lại màn
+                    </div>
+                  </div>
+
+                  <div id="park-online-profile-box" class="setup-panel" hidden>
+                    <div class="field-group">
+                      <label for="park-nickname-input" class="field-label">Biệt danh của bạn</label>
+                      <input
+                        id="park-nickname-input"
+                        type="text"
+                        class="text-input"
+                        placeholder="VD: Mèo Cam, Đồng Đội..."
+                        maxlength="16"
+                        autocomplete="off"
+                      />
+                    </div>
+
+                    <div class="field-group">
+                      <span class="field-label">Chọn màu nhân vật</span>
+                      <div id="park-color-palette" class="color-palette" role="group" aria-label="Kho màu Bui Park"></div>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <div class="park-level-head">
+                      <span class="field-label">Chọn màn bắt đầu (1–15)</span>
+                      <span id="park-level-preview" class="park-level-preview">Màn 1 · Lấy chìa chung</span>
+                    </div>
+                    <div id="park-level-picker" class="park-level-grid" role="group" aria-label="Danh sách 15 màn Bui Park"></div>
+                  </div>
+                </div>
+
+                <!-- Right Column: Local Start OR Online Room -->
+                <div class="setup-section-box setup-col-panel">
+                  <!-- LOCAL PANEL -->
+                  <div id="park-local-panel" class="setup-panel setup-col-panel" style="flex:1">
+                    <div class="setup-panel">
+                      <span class="setup-section-title">Luật chơi Co-op</span>
+                      <div class="park-rules-list">
+                        <div class="park-rule-item"><strong>1. Xếp chồng:</strong> Nhảy lên đầu đồng đội để vượt tường cao.</div>
+                        <div class="park-rule-item"><strong>2. Đẩy hộp &amp; Nút:</strong> Đủ số người ghi trên hộp mới đẩy được; nút màu mở cửa/cầu cùng màu.</div>
+                        <div class="park-rule-item"><strong>3. Về đích chung:</strong> Lấy chìa mở cửa, cả đội <strong>100%</strong> vào cửa mới qua màn.</div>
+                      </div>
+                    </div>
+
+                    <button type="button" id="park-start-local-btn" class="btn btn--primary btn--lg btn--full">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M8 5v14l11-7L8 5z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                      </svg>
+                      <span>Bắt đầu chơi chung (2 người)</span>
+                    </button>
+                  </div>
+
+                  <!-- ONLINE PANEL -->
+                  <div id="park-online-panel" class="setup-panel" hidden>
+                    <div class="notice-box notice-box--warn" id="park-firebase-notice" hidden>
+                      <strong>Chưa cấu hình Firebase (.env)</strong>
+                      <p>Điền thông số Firebase trong <code>.env</code> và cập nhật <code>database.rules.json</code> để chơi Online.</p>
+                    </div>
+
+                    <div id="park-online-join-box" class="room-controls">
+                      <button type="button" id="park-create-room-btn" class="btn btn--primary btn--lg btn--full">
+                        Tạo phòng Co-op (2–6 người)
+                      </button>
+                      <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
+                      <form id="park-join-form" class="join-form" novalidate>
+                        <label for="park-room-code-input" class="sr-only">Mã phòng Bui Park</label>
+                        <input
+                          id="park-room-code-input"
+                          type="text"
+                          class="text-input code-input"
+                          placeholder="Nhập mã phòng (VD: PK8A2)"
+                          maxlength="6"
+                          autocomplete="off"
+                          autocapitalize="characters"
+                          spellcheck="false"
+                        />
+                        <button type="submit" id="park-join-room-btn" class="btn btn--orange">Vào phòng</button>
+                      </form>
+                    </div>
+
+                    <!-- Online Waiting Room -->
+                    <div id="park-waiting-lobby" class="waiting-lobby" hidden>
+                      <div class="room-code-display">
+                        <div>
+                          <span class="room-code-label">Mã phòng · <span id="park-waiting-config-summary">Bắt đầu Màn 1</span></span>
+                          <strong id="park-active-room-code" class="room-code-value">-----</strong>
+                        </div>
+                        <div class="room-code-actions">
+                          <span class="room-badge room-badge--live" id="park-room-count-badge">1/6 người</span>
+                          <button type="button" id="park-copy-invite-btn" class="btn btn--ghost btn--sm">Copy link mời</button>
+                        </div>
+                      </div>
+
+                      <div class="field-group">
+                        <span class="field-label">Đổi màu nhân vật (màu đã chọn tự ẩn)</span>
+                        <div id="park-waiting-color-palette" class="color-palette" role="group" aria-label="Kho màu còn trống"></div>
+                      </div>
+
+                      <div id="park-waiting-players" class="waiting-players-list"></div>
+
+                      <div class="waiting-actions">
+                        <button type="button" id="park-online-ready-btn" class="btn btn--gold btn--full">Sẵn sàng</button>
+                        <button type="button" id="park-online-start-btn" class="btn btn--primary btn--full" disabled>Bắt đầu chinh phục</button>
+                        <p id="park-wait-host-msg" class="wait-host-msg" hidden>Chờ tối thiểu 2 người &amp; tất cả bấm Sẵn sàng...</p>
+                        <button type="button" id="park-leave-room-btn" class="btn btn--danger-ghost btn--full btn--sm">Rời phòng</button>
+                      </div>
+                    </div>
+
+                    <p id="park-feedback-msg" class="feedback-msg" role="alert" aria-live="polite" hidden></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STAGE 2: PICO PARK ARENA 960x540 (Locked 100dvh on Desktop) -->
+          <div id="park-play-screen" class="park-arena-layout" hidden>
+            <div class="park-hud-bar">
+              <div class="park-hud-left">
+                <span id="park-level-badge" class="sticker sticker--yellow">Màn 1/15</span>
+                <span id="park-level-name" class="sticker sticker--white park-level-name">Lấy chìa chung</span>
+                <span id="park-net-badge" class="net-badge" hidden></span>
+              </div>
+
+              <div class="park-hud-right">
+                <span id="park-door-badge" class="bomber-stat-pill">Cửa: 0/2</span>
+                <span id="park-resets-badge" class="bomber-stat-pill">Reset: 0</span>
+                <span id="park-timer" class="shooter-timer">00:00</span>
+                <label for="park-level-select" class="sr-only">Chuyển màn nhanh</label>
+                <select id="park-level-select" class="park-level-select" aria-label="Chuyển màn nhanh"></select>
+                <button type="button" id="park-reset-btn" class="btn btn--gold btn--sm">Chơi lại (R)</button>
+                <button type="button" id="park-exit-play-btn" class="btn btn--ghost btn--sm">Thoát</button>
+              </div>
+            </div>
+
+            <div class="park-stage-wrap">
+              <div id="park-stage" class="park-stage">
+                <canvas id="park-canvas" class="park-canvas" width="960" height="540" role="application" aria-label="Sân chơi Bui Park"></canvas>
+                <div id="park-overlay" class="shooter-overlay" hidden>
+                  <div class="shooter-overlay-card">
+                    <h2 id="park-overlay-title" class="shooter-overlay-title">Qua màn!</h2>
+                    <p id="park-overlay-sub" class="shooter-overlay-sub">Chuẩn bị sang màn tiếp theo...</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="park-hint-bar">
+              <span id="park-hint-text" class="park-hint-text">Gợi ý: Lấy chìa mở cửa rồi cả đội cùng bước vào!</span>
+              <span id="park-controls-hint" class="park-controls-hint">P1: A/D + W/Space · P2: ←/→ + ↑ · R: Reset</span>
+            </div>
+
+            <!-- Mobile-only compact touch controls -->
+            <div class="park-mobile-controls" aria-label="Điều khiển cảm ứng Bui Park">
+              <div class="park-touch-move">
+                <button type="button" id="park-touch-left" class="park-touch-btn" aria-label="Sang trái">←</button>
+                <button type="button" id="park-touch-right" class="park-touch-btn" aria-label="Sang phải">→</button>
+              </div>
+              <div class="park-touch-actions">
+                <button type="button" id="park-touch-reset" class="park-touch-btn park-touch-btn--reset" aria-label="Chơi lại màn">Reset</button>
+                <button type="button" id="park-touch-jump" class="park-touch-btn park-touch-btn--jump" aria-label="Nhảy">Nhảy</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- STAGE 3: 15-LEVEL COMPLETION SUMMARY -->
+          <div id="park-result-screen" class="caro-setup-screen" hidden>
+            <div class="setup-card setup-card--medium">
+              <div id="park-result-banner" class="champion-banner"></div>
+
+              <div id="park-result-stats" class="park-result-stats"></div>
+
+              <div class="field-group">
+                <span class="field-label">Đội hình hoàn thành 15 màn</span>
+                <div id="park-result-players" class="park-result-players"></div>
+              </div>
+
+              <p id="park-rematch-status" class="wait-host-msg" hidden></p>
+
+              <div class="waiting-actions">
+                <button type="button" id="park-rematch-btn" class="btn btn--primary btn--lg btn--full">Chơi lại từ Màn 1</button>
+                <button type="button" id="park-exit-result-btn" class="btn btn--ghost btn--full">Thoát trận</button>
               </div>
             </div>
           </div>

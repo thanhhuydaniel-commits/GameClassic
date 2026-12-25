@@ -4512,3 +4512,366 @@
     overflow-y: auto;
   }
 }
+
+/* =========================================================
+   Bui Park (Pico Park-style Co-op Puzzle 2–6 Players)
+   ========================================================= */
+.game-card-media--park {
+  background:
+    radial-gradient(240px 130px at 50% 100%, rgba(251, 146, 60, 0.28), transparent 72%),
+    #fff7ed;
+}
+
+#park-setup-screen .setup-section-box {
+  padding: 12px 14px;
+  gap: 9px;
+}
+
+#park-setup-screen .color-palette {
+  gap: 7px;
+}
+
+#park-setup-screen .color-swatch {
+  width: 34px;
+  height: 34px;
+}
+
+.park-key-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  border: var(--border-ink-sm);
+  background: var(--surface-cream);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.park-key-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.park-key-line kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  background: var(--surface-white);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.park-player-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1.8px solid var(--ink);
+  flex-shrink: 0;
+}
+
+.park-level-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.park-level-preview {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.park-level-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.park-pill-btn {
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 800;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.park-pill-btn.is-active {
+  background: var(--yellow);
+  box-shadow: var(--shadow-xs);
+}
+
+.park-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.park-rule-item {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.park-role-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+/* Arena Layout */
+.park-arena-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.park-hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-sm);
+}
+
+.park-hud-left,
+.park-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.park-level-name {
+  font-size: 0.78rem;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.park-level-select {
+  height: 32px;
+  max-width: 150px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.park-stage-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+.park-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 960 / 540;
+  border-radius: var(--radius-lg);
+  border: 3px solid var(--ink);
+  box-shadow: var(--shadow-lg);
+  background: #fffdf7;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.park-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.park-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: var(--radius-md);
+  border: var(--border-ink-sm);
+  background: var(--surface-white);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.park-hint-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.park-controls-hint {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--fg-muted);
+}
+
+/* Mobile Touch Controls */
+.park-mobile-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-lg);
+  border: var(--border-ink);
+  background: var(--surface-white);
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.park-touch-move,
+.park-touch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.park-touch-btn {
+  min-width: 56px;
+  height: 52px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: var(--border-ink-sm);
+  background: var(--surface-soft);
+  box-shadow: var(--shadow-xs);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+  touch-action: none;
+}
+
+.park-touch-btn--jump {
+  min-width: 78px;
+  background: var(--mint);
+}
+
+.park-touch-btn--reset {
+  min-width: 62px;
+  background: var(--yellow-soft);
+  font-size: 0.84rem;
+}
+
+.park-touch-btn.is-pressed,
+.park-touch-btn:active {
+  background: var(--yellow);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+/* Result Summary */
+.park-result-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.park-stat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: var(--radius-md);
+  border: var(--border-ink-sm);
+  background: var(--surface-cream);
+}
+
+.park-stat-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+.park-stat-value {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.park-result-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.park-result-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: var(--border-ink-sm);
+  background: var(--surface-white);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+/* Desktop Locked 100dvh Arena — ZERO vertical scroll at 1280x680 & 1440x900 */
+@media (min-width: 860px) {
+  .park-stage-wrap {
+    overflow: hidden;
+  }
+
+  .park-stage {
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 186px);
+    aspect-ratio: 960 / 540;
+  }
+
+  .park-mobile-controls {
+    display: none;
+  }
+}
+
+@media (max-width: 859px) {
+  .park-controls-hint {
+    display: none;
+  }
+}
