@@ -1269,16 +1269,27 @@ export class BomberView {
     if (!this._playerAnim) this._playerAnim = new Map();
     let anim = this._playerAnim.get(p.id);
     if (!anim) {
-      anim = { lastX: p.x, lastY: p.y, walkPhase: 0, moveBlend: 0, dustAccum: 0 };
+      anim = {
+        lastX: p.x,
+        lastY: p.y,
+        lastTime: nowMs,
+        lastMovedAt: -9999,
+        walkPhase: 0,
+        moveBlend: 0,
+        dustAccum: 0,
+      };
       this._playerAnim.set(p.id, anim);
     }
+    const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - anim.lastTime) / 1000));
+    anim.lastTime = nowMs;
+
     const moved = Math.hypot(p.x - anim.lastX, p.y - anim.lastY);
     anim.lastX = p.x;
     anim.lastY = p.y;
-    const movingNow = moved > 0.002 && moved < 1.2;
-    if (movingNow) {
+    const movedThisFrame = moved > 0.002 && moved < 1.2;
+    if (movedThisFrame) {
+      anim.lastMovedAt = nowMs;
       anim.walkPhase += moved * 12.5;
-      anim.moveBlend = Math.min(1, anim.moveBlend + 0.25);
       anim.dustAccum += moved;
       if (!this.reducedMotion && anim.dustAccum >= 0.65 && this.particles.length < 70) {
         anim.dustAccum = 0;
@@ -1295,8 +1306,13 @@ export class BomberView {
           maxLife: 220,
         });
       }
+    }
+    // 85ms grace window bridges decoupled Host 60Hz setInterval vs 60/120/144Hz rAF frames
+    const isWalking = nowMs - anim.lastMovedAt < 85;
+    if (isWalking) {
+      anim.moveBlend = Math.min(1, anim.moveBlend + dtSec * 14);
     } else {
-      anim.moveBlend = Math.max(0, anim.moveBlend - 0.18);
+      anim.moveBlend = Math.max(0, anim.moveBlend - dtSec * 11);
     }
 
     const bobY = this.reducedMotion ? 0 : -Math.abs(Math.sin(anim.walkPhase)) * 3.2 * anim.moveBlend;
