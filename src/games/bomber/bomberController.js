@@ -62,6 +62,7 @@ export class BomberController {
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this._prevGuestSnapshotMeta = null;
+    this._prevCountdownDigit = 0;
     this.lastAcceptedTickSeq = -1;
     this._guestIdleMs = 0;
     this.guestTargetPlayers = new Map();
@@ -276,6 +277,8 @@ export class BomberController {
 
   _triggerPlaceBomb() {
     if (!this._isPlayActive()) return;
+    // Block bomb queueing during 3-2-1 countdown or intermission so no accidental bomb drops on spawn
+    if (this.model.status !== 'playing' || (this.model.countdownMs || 0) > 0) return;
     this.pendingPlaceBomb = true;
     this.localBombSeq += 1;
   }
@@ -495,14 +498,15 @@ export class BomberController {
       this.hostSimAccumulator -= FIXED_SIM_DT_MS;
       steps += 1;
 
+      const canAct = this.model.status === 'playing' && (this.model.countdownMs || 0) <= 0;
       const dir = this._getCurrentDirectionVector();
-      const placeBomb = this.pendingPlaceBomb;
+      const placeBomb = canAct && this.pendingPlaceBomb;
       this.pendingPlaceBomb = false;
 
       if (myUid) {
         this.model.setPlayerInput(myUid, {
-          dx: dir.dx,
-          dy: dir.dy,
+          dx: canAct ? dir.dx : 0,
+          dy: canAct ? dir.dy : 0,
           preferAxis: dir.preferAxis,
           placeBomb,
         });
@@ -512,6 +516,12 @@ export class BomberController {
         if (uid === myUid || !inp) return;
         const prevSeq = this.lastAppliedBombSeq.get(uid) || 0;
         const curSeq = Number(inp.bombSeq) || 0;
+        // During countdown / intermission, absorb any stale bombSeq from prior rounds without placing a bomb!
+        if (!canAct) {
+          if (curSeq > prevSeq) this.lastAppliedBombSeq.set(uid, curSeq);
+          this.model.setPlayerInput(uid, { dx: 0, dy: 0, placeBomb: false });
+          return;
+        }
         const shouldBomb = curSeq > prevSeq;
         if (shouldBomb) this.lastAppliedBombSeq.set(uid, curSeq);
         this.model.setPlayerInput(uid, {
@@ -800,16 +810,28 @@ export class BomberController {
     };
   }
 
+  _formatDeathFeed(victimName, deathReason, killedByName) {
+    const name = victimName || 'Người chơi';
+    if (deathReason === 'self') return `💀 ${name} tự nổ bom của mình!`;
+    if (deathReason === 'sudden') return `🧱 ${name} bị tường Sudden Death ép!`;
+    if (killedByName) return `💥 ${name} bị bom của ${killedByName} hạ gục!`;
+    return `💀 ${name} đã bị hạ gục!`;
+  }
+
   _handleModelEvents(events = []) {
+    const myId = this.mode === 'online' ? this.roomService.myUid : 'human';
     events.forEach((ev) => {
-      if (ev.type === 'bomb_placed') {
+      if (ev.type === 'countdown_tick') {
+        if (ev.value > 0) sound.playUiTap();
+        else sound.playPowerup(false);
+      } else if (ev.type === 'bomb_placed') {
         sound.playBombPlace();
       } else if (ev.type === 'brick_break') {
         sound.playBrickBreak();
         this.view.spawnBrickDebris(ev.x, ev.y, ev.mapId);
       } else if (ev.type === 'explode') {
         sound.playExplosion(Boolean(ev.pierce));
-        this.view.triggerShake();
+        this.view.triggerShake(ev.pierce ? 0.65 : 0.42);
         this.view.spawnShockwave(ev.x, ev.y, Boolean(ev.pierce));
       } else if (ev.type === 'pickup') {
         const itemType = ev.powerupType || ev.itemType;
@@ -831,6 +853,16 @@ export class BomberController {
         this.view.spawnFloatingText(ev.x, ev.y, 'ĐÁ BOM!', '#d8b4fe');
       } else if (ev.type === 'kill') {
         sound.playPlayerEliminated();
+        const isMe = ev.victimId === myId;
+        this.view.triggerShake(isMe ? 1.0 : 0.78);
+        this.view.spawnDeathBurst(ev.x, ev.y, ev.victimColor, ev.victimName, isMe);
+        const feedText = this._formatDeathFeed(ev.victimName, ev.deathReason, ev.killedByName);
+        this.view.pushKillFeed(feedText, isMe ? '#ef4444' : '#f59e0b');
+        if (isMe) {
+          this.view.spawnFloatingText(ev.x, ev.y, 'BẠN ĐÃ BỊ HẠ!', '#ef4444');
+        } else {
+          this.view.spawnFloatingText(ev.x, ev.y, 'HẠ GỤC!', '#ffd23f');
+        }
       } else if (ev.type === 'round_end' || ev.type === 'match_end') {
         sound.playWin();
       }
@@ -873,17 +905,24 @@ export class BomberController {
     if (nextExpCount > prevExpCount && nextState.explosions?.length) {
       const center = nextState.explosions.find((e) => e.kind === 'center') || nextState.explosions[0];
       sound.playExplosion(Boolean(center.pierce));
-      this.view.triggerShake();
+      this.view.triggerShake(center.pierce ? 0.65 : 0.42);
       this.view.spawnShockwave(center.x, center.y, Boolean(center.pierce));
     }
 
     // Detect shield breaks, new skills, upgrades & eliminations on players
+    const myUid = this.roomService.myUid;
     const prevById = new Map((prevState.players || []).map((p) => [p.id, p]));
     (nextState.players || []).forEach((p) => {
       const prev = prevById.get(p.id);
       if (!prev) return;
       if (prev.alive && !p.alive) {
         sound.playPlayerEliminated();
+        const isMe = p.id === myUid;
+        this.view.triggerShake(isMe ? 1.0 : 0.78);
+        this.view.spawnDeathBurst(p.x, p.y, p.color, p.name, isMe);
+        const feedText = this._formatDeathFeed(p.name, p.deathReason, p.killedByName);
+        this.view.pushKillFeed(feedText, isMe ? '#ef4444' : '#f59e0b');
+        this.view.spawnFloatingText(p.x, p.y, isMe ? 'BẠN ĐÃ BỊ HẠ!' : 'HẠ GỤC!', isMe ? '#ef4444' : '#ffd23f');
       } else if (prev.hasShield && !p.hasShield && p.alive) {
         sound.playShieldBreak();
         this.view.spawnShieldBurst(p.x, p.y);
@@ -908,18 +947,49 @@ export class BomberController {
     this.view.renderLiveScores(this.model.getLeaderboard(), myId);
     this.view.renderFrame(state, myId, nowMs);
 
-    if (state.status === 'intermission') {
-      const winner = state.players.find((p) => p.id === state.roundWinnerId);
+    if (state.status === 'playing' && (state.countdownMs || 0) > 0) {
+      const digit = Math.max(1, Math.min(3, Math.ceil(state.countdownMs / 800)));
+      if (this.mode === 'online' && !this.roomService.isHost && digit !== this._prevCountdownDigit) {
+        sound.playUiTap();
+      }
+      this._prevCountdownDigit = digit;
       const mapLabel = state.mapName || MAP_THEMES?.[state.mapId]?.name || '';
-      const title = winner
-        ? `${winner.name} thắng Hiệp ${state.currentSet}!`
-        : `Hiệp ${state.currentSet} hòa!`;
-      const sec = Math.max(1, Math.ceil((state.intermissionRemainingMs || 0) / 1000));
-      const sub = mapLabel
-        ? `Bản đồ: ${mapLabel} · Hiệp tiếp theo sau ${sec}s...`
-        : `Hiệp tiếp theo sau ${sec}s...`;
-      this.view.showArenaOverlay(title, sub);
+      this.view.showArenaOverlay(
+        `${digit}`,
+        `Hiệp ${state.currentSet}/${state.totalSets} · ${mapLabel} · Chuẩn bị né bom!`
+      );
+    } else if (state.status === 'intermission') {
+      this._prevCountdownDigit = 0;
+      const winner = state.players.find((p) => p.id === state.roundWinnerId);
+      const isFinalSet = state.currentSet >= state.totalSets;
+      const reasonLabel =
+        state.roundEndReason === 'mutual_ko'
+          ? 'Cả hai cùng nổ!'
+          : state.roundEndReason === 'timeout_draw'
+            ? 'Hết giờ — hòa hiệp!'
+            : 'Sống sót cuối cùng!';
+
+      if (isFinalSet) {
+        const top1 = this.model.getLeaderboard()[0];
+        const title = winner
+          ? `🏆 ${winner.name} thắng hiệp cuối!`
+          : `💥 Hiệp cuối hòa!`;
+        const sub = top1
+          ? `${reasonLabel} · Quán quân: ${top1.name} · Đang mở bảng xếp hạng...`
+          : `${reasonLabel} · Đang mở bảng xếp hạng...`;
+        this.view.showArenaOverlay(title, sub);
+      } else {
+        const title = winner
+          ? `🏆 ${winner.name} thắng Hiệp ${state.currentSet}!`
+          : `💥 Hiệp ${state.currentSet} hòa!`;
+        const sec = Math.max(1, Math.ceil((state.intermissionRemainingMs || 0) / 1000));
+        this.view.showArenaOverlay(title, `${reasonLabel} · Hiệp tiếp theo sau ${sec}s...`);
+      }
     } else {
+      if (this.mode === 'online' && !this.roomService.isHost && this._prevCountdownDigit > 0) {
+        sound.playPowerup(false);
+      }
+      this._prevCountdownDigit = 0;
       this.view.showArenaOverlay('');
     }
   }
@@ -1024,6 +1094,7 @@ export class BomberController {
     this.localBombSeq = 0;
     this.lastSentInputSig = '';
     this._prevGuestSnapshotMeta = null;
+    this._prevCountdownDigit = 0;
     this.lastAcceptedTickSeq = -1;
     this._resetGuestInterpolation();
 
@@ -1113,6 +1184,10 @@ export class BomberController {
         this.lastOnlineMatchSeq = matchSeq;
         this.rematchTriggered = false;
         this.lastAppliedBombSeq.clear();
+        this.localBombSeq = 0;
+        this.pendingPlaceBomb = false;
+        this.lastSentInputSig = '';
+        this._prevCountdownDigit = 0;
         this._prevGuestSnapshotMeta = null;
         this.lastAcceptedTickSeq = -1;
         this._resetGuestInterpolation();
@@ -1245,6 +1320,7 @@ export class BomberController {
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this._prevGuestSnapshotMeta = null;
+    this._prevCountdownDigit = 0;
     this.lastAcceptedTickSeq = -1;
     this._resetGuestInterpolation();
     this.view.updateNetworkBadge(null, false);

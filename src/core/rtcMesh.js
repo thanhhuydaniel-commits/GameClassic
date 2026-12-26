@@ -9,8 +9,10 @@ import {
 } from 'firebase/database';
 
 export const RTC_ICE_SERVERS = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
 ];
 
 const DATA_CHANNEL_LABEL = 'game-fast';
@@ -18,6 +20,11 @@ const DATA_CHANNEL_OPTIONS = {
   ordered: false,
   maxRetransmits: 0,
 };
+const RELIABLE_CHANNEL_LABEL = 'game-reliable';
+const RELIABLE_CHANNEL_OPTIONS = {
+  ordered: true,
+};
+const MAX_FAST_BUFFERED_BYTES = 65536;
 
 function createFirebaseSignalAdapter(db) {
   return {
@@ -138,11 +145,13 @@ export class RtcStarMesh {
     const peerPath = `${this.rtcBasePath}/${guestUid}`;
     const pc = new this.PeerConnectionImpl({ iceServers: RTC_ICE_SERVERS });
     const channel = pc.createDataChannel(DATA_CHANNEL_LABEL, DATA_CHANNEL_OPTIONS);
+    const reliableChannel = pc.createDataChannel(RELIABLE_CHANNEL_LABEL, RELIABLE_CHANNEL_OPTIONS);
 
     const peer = {
       uid: guestUid,
       pc,
       channel,
+      reliableChannel,
       state: 'connecting',
       remoteDescSet: false,
       pendingIce: [],
@@ -153,7 +162,8 @@ export class RtcStarMesh {
     };
 
     this.peers.set(guestUid, peer);
-    this._wireDataChannel(peer, channel);
+    this._wireDataChannel(peer, channel, false);
+    this._wireDataChannel(peer, reliableChannel, true);
     this._wirePeerLifecycle(peer);
 
     pc.onicecandidate = (event) => {
@@ -211,6 +221,7 @@ export class RtcStarMesh {
       uid: this.hostUid || 'host',
       pc,
       channel: null,
+      reliableChannel: null,
       state: 'connecting',
       remoteDescSet: false,
       lastOfferTs: 0,
@@ -226,8 +237,13 @@ export class RtcStarMesh {
 
     pc.ondatachannel = (event) => {
       if (this.destroyed || !event?.channel) return;
-      peer.channel = event.channel;
-      this._wireDataChannel(peer, event.channel);
+      if (event.channel.label === RELIABLE_CHANNEL_LABEL) {
+        peer.reliableChannel = event.channel;
+        this._wireDataChannel(peer, event.channel, true);
+      } else {
+        peer.channel = event.channel;
+        this._wireDataChannel(peer, event.channel, false);
+      }
     };
 
     pc.onicecandidate = (event) => {
@@ -298,29 +314,35 @@ export class RtcStarMesh {
     pc.oniceconnectionstatechange = onConnChange;
   }
 
-  _wireDataChannel(peer, channel) {
+  _wireDataChannel(peer, channel, isReliable = false) {
     channel.onopen = () => {
       if (this.destroyed) return;
-      if (peer.timeoutId) {
-        clearTimeout(peer.timeoutId);
-        peer.timeoutId = null;
+      if (!isReliable) {
+        if (peer.timeoutId) {
+          clearTimeout(peer.timeoutId);
+          peer.timeoutId = null;
+        }
+        peer.state = 'open';
+        this._emitStatus();
+        // Immediate initial ping to populate RTT quickly
+        this._sendPingToPeer(peer);
       }
-      peer.state = 'open';
-      this._emitStatus();
-      // Immediate initial ping to populate RTT quickly
-      this._sendPingToPeer(peer);
     };
 
     channel.onclose = () => {
       if (this.destroyed) return;
-      peer.state = 'closed';
-      this._emitStatus();
+      if (!isReliable) {
+        peer.state = 'closed';
+        this._emitStatus();
+      }
     };
 
     channel.onerror = () => {
       if (this.destroyed) return;
-      peer.state = 'failed';
-      this._emitStatus();
+      if (!isReliable) {
+        peer.state = 'failed';
+        this._emitStatus();
+      }
     };
 
     channel.onmessage = (event) => {
@@ -396,31 +418,36 @@ export class RtcStarMesh {
     }
   }
 
-  _rawSend(peer, payload) {
-    if (!peer?.channel || peer.channel.readyState !== 'open') return false;
+  _rawSend(peer, payload, { reliable = false } = {}) {
+    const ch = reliable && peer?.reliableChannel?.readyState === 'open'
+      ? peer.reliableChannel
+      : peer?.channel;
+    if (!ch || ch.readyState !== 'open') return false;
+    // Skip unreliable snapshot sends if the link buffer is backing up
+    if (!reliable && ch.bufferedAmount > MAX_FAST_BUFFERED_BYTES) return false;
     try {
-      peer.channel.send(JSON.stringify(payload));
+      ch.send(JSON.stringify(payload));
       return true;
     } catch {
       return false;
     }
   }
 
-  sendToHost(payload) {
+  sendToHost(payload, options) {
     if (this.destroyed || this.isHost) return false;
     for (const [, peer] of this.peers) {
-      return this._rawSend(peer, payload);
+      return this._rawSend(peer, payload, options);
     }
     return false;
   }
 
-  sendToPeer(guestUid, payload) {
+  sendToPeer(guestUid, payload, options) {
     if (this.destroyed || !this.isHost) return false;
     const peer = this.peers.get(guestUid);
-    return this._rawSend(peer, payload);
+    return this._rawSend(peer, payload, options);
   }
 
-  broadcast(payload) {
+  broadcast(payload, { reliable = false } = {}) {
     const totalPeers = this.peers.size;
     if (this.destroyed || !this.isHost || totalPeers === 0) {
       return { sentCount: 0, totalPeers, allSent: false };
@@ -429,12 +456,16 @@ export class RtcStarMesh {
     let encoded = null;
     let sentCount = 0;
     for (const [, peer] of this.peers) {
-      if (peer.channel && peer.channel.readyState === 'open') {
+      const ch = reliable && peer.reliableChannel?.readyState === 'open'
+        ? peer.reliableChannel
+        : peer.channel;
+      if (ch && ch.readyState === 'open') {
+        if (!reliable && ch.bufferedAmount > MAX_FAST_BUFFERED_BYTES) continue;
         if (encoded === null) {
           encoded = JSON.stringify(payload);
         }
         try {
-          peer.channel.send(encoded);
+          ch.send(encoded);
           sentCount += 1;
         } catch {
           // Skip broken channel
@@ -541,6 +572,11 @@ export class RtcStarMesh {
     }
     try {
       if (peer.channel) peer.channel.close();
+    } catch {
+      // Ignore
+    }
+    try {
+      if (peer.reliableChannel) peer.reliableChannel.close();
     } catch {
       // Ignore
     }

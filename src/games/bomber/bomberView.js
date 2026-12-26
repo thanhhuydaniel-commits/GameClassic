@@ -152,6 +152,11 @@ export class BomberView {
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
+    this.deathMarkers = [];
+    this.killFeed = [];
+    this.shakeTrauma = 0;
+    this.shakeTime = 0;
+    this.damageFlashAlpha = 0;
     this.reducedMotion =
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -517,12 +522,9 @@ export class BomberView {
     this.arenaOverlayEl.hidden = false;
   }
 
-  triggerShake() {
-    if (this.reducedMotion || !this.arenaStageEl) return;
-    this.arenaStageEl.classList.remove('bomber-is-shaking');
-    void this.arenaStageEl.offsetWidth;
-    this.arenaStageEl.classList.add('bomber-is-shaking');
-    setTimeout(() => this.arenaStageEl.classList.remove('bomber-is-shaking'), 250);
+  triggerShake(amount = 0.45) {
+    if (this.reducedMotion) return;
+    this.shakeTrauma = Math.min(1, this.shakeTrauma + Math.max(0.1, amount));
   }
 
   // ==================== 60FPS PARTICLES & GAME FEEL ====================
@@ -531,7 +533,83 @@ export class BomberView {
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
+    this.deathMarkers = [];
+    this.killFeed = [];
+    this.shakeTrauma = 0;
+    this.shakeTime = 0;
+    this.damageFlashAlpha = 0;
     if (this._playerAnim) this._playerAnim.clear();
+  }
+
+  spawnDeathBurst(gx, gy, colorId, playerName = '', isMe = false) {
+    const cx = (gx + 0.5) * TILE_PX;
+    const cy = (gy + 0.5) * TILE_PX;
+    const colorHex = (COLOR_BY_ID[colorId] || PLAYER_COLORS[0]).hex;
+
+    this.deathMarkers.push({
+      x: cx,
+      y: cy,
+      color: colorHex,
+      name: String(playerName || '').slice(0, 12),
+      life: 2400,
+      maxLife: 2400,
+    });
+
+    if (isMe && !this.reducedMotion) {
+      this.damageFlashAlpha = 0.45;
+    }
+
+    if (this.reducedMotion) return;
+
+    this.shockwaves.push({
+      x: cx,
+      y: cy,
+      radius: 16,
+      maxRadius: 96,
+      color: '#ef4444',
+      life: 420,
+      maxLife: 420,
+    });
+    this.shockwaves.push({
+      x: cx,
+      y: cy,
+      radius: 10,
+      maxRadius: 64,
+      color: colorHex,
+      life: 320,
+      maxLife: 320,
+    });
+
+    const burstColors = [colorHex, '#ef4444', '#ffd23f', '#ffffff'];
+    for (let i = 0; i < 22; i += 1) {
+      const angle = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.25;
+      const speed = 90 + Math.random() * 190;
+      this.particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 65,
+        size: 6 + Math.random() * 7,
+        rot: Math.random() * Math.PI,
+        vrot: (Math.random() - 0.5) * 14,
+        color: burstColors[i % burstColors.length],
+        life: 520 + Math.random() * 260,
+        maxLife: 780,
+      });
+    }
+  }
+
+  pushKillFeed(text, accentHex = '#ef4444') {
+    if (!text) return;
+    this.killFeed.push({
+      text: String(text),
+      color: accentHex,
+      life: 3500,
+      maxLife: 3500,
+    });
+    if (this.killFeed.length > 2) {
+      this.killFeed.shift();
+    }
   }
 
   spawnBrickDebris(gx, gy, mapId) {
@@ -617,6 +695,29 @@ export class BomberView {
   updateEffects(dtMs) {
     const dt = dtMs / 1000;
 
+    // Trauma-based camera shake decay (real time, squared falloff)
+    if (this.shakeTrauma > 0) {
+      this.shakeTrauma = Math.max(0, this.shakeTrauma - 1.9 * dt);
+      this.shakeTime += dt * 36;
+    }
+    if (this.damageFlashAlpha > 0) {
+      this.damageFlashAlpha = Math.max(0, this.damageFlashAlpha - 1.15 * dt);
+    }
+
+    for (let i = this.deathMarkers.length - 1; i >= 0; i -= 1) {
+      this.deathMarkers[i].life -= dtMs;
+      if (this.deathMarkers[i].life <= 0) {
+        this.deathMarkers.splice(i, 1);
+      }
+    }
+
+    for (let i = this.killFeed.length - 1; i >= 0; i -= 1) {
+      this.killFeed[i].life -= dtMs;
+      if (this.killFeed[i].life <= 0) {
+        this.killFeed.splice(i, 1);
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
       p.life -= dtMs;
@@ -660,6 +761,14 @@ export class BomberView {
 
     const theme = this._getTheme(state.mapId);
     this._ensureStaticCaches(state, theme);
+
+    ctx.save();
+    if (!this.reducedMotion && this.shakeTrauma > 0) {
+      const mag = this.shakeTrauma * this.shakeTrauma * 11;
+      const ox = Math.sin(this.shakeTime * 1.7) * mag;
+      const oy = Math.sin(this.shakeTime * 2.3) * mag * 0.8;
+      ctx.translate(ox, oy);
+    }
 
     // 1. Blit cached static floor + patterns + HARD walls in 1 call
     ctx.drawImage(this._staticCanvas, 0, 0);
@@ -711,8 +820,46 @@ export class BomberView {
     const alivePlayers = (state.players || [])
       .filter((p) => p.alive)
       .sort((a, b) => a.y - b.y);
+    const inCountdown = state.status === 'playing' && (state.countdownMs || 0) > 0;
     alivePlayers.forEach((p) => {
-      this._drawPlayer(ctx, p, p.id === myId, nowMs);
+      this._drawPlayer(ctx, p, p.id === myId, nowMs, inCountdown);
+    });
+
+    // 6b. Draw Persistent Death Tile Markers & Rising Spirit
+    this.deathMarkers.forEach((m) => {
+      const progress = 1 - m.life / m.maxLife;
+      const alpha = Math.max(0, Math.min(1, (m.life / m.maxLife) * 1.6));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Crimson danger scorch ring on death tile
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 22, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ef4444';
+      ctx.stroke();
+
+      // Rising ghost/skull badge
+      const riseY = m.y - 8 - Math.min(34, progress * 46);
+      ctx.font = '800 22px "Baloo 2", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#16213e';
+      ctx.strokeText('💀', m.x, riseY);
+      ctx.fillText('💀', m.x, riseY);
+
+      if (m.name) {
+        ctx.font = '800 11px "Nunito", sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#16213e';
+        ctx.strokeText(m.name, m.x, riseY + 18);
+        ctx.fillStyle = '#fecaca';
+        ctx.fillText(m.name, m.x, riseY + 18);
+      }
+      ctx.restore();
     });
 
     // 7. Draw Brick Debris & Spark Particles
@@ -745,6 +892,43 @@ export class BomberView {
       ctx.fillText(f.text, f.x, f.y);
       ctx.restore();
     });
+
+    ctx.restore(); // End trauma camera shake transform
+
+    // 9. Local-player elimination vignette flash (screen-space, gentle)
+    if (this.damageFlashAlpha > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(239, 68, 68, ${this.damageFlashAlpha.toFixed(3)})`;
+      ctx.lineWidth = 26;
+      ctx.strokeRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.restore();
+    }
+
+    // 10. Top-center Kill Feed Pills (always legible even when sound is muted)
+    if (this.killFeed.length > 0) {
+      ctx.save();
+      ctx.font = '800 14px "Nunito", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      this.killFeed.forEach((item, idx) => {
+        const alpha = Math.max(0, Math.min(1, (item.life / item.maxLife) * 2.2));
+        const textW = ctx.measureText(item.text).width;
+        const pillW = Math.min(CANVAS_W - 40, textW + 28);
+        const pillH = 30;
+        const px = (CANVAS_W - pillW) / 2;
+        const py = 12 + idx * 36;
+        ctx.globalAlpha = alpha;
+        drawRoundedRect(ctx, px, py, pillW, pillH, 15);
+        ctx.fillStyle = 'rgba(22, 33, 62, 0.9)';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = item.color || '#ef4444';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(item.text, CANVAS_W / 2, py + pillH / 2 + 0.5);
+      });
+      ctx.restore();
+    }
   }
 
   _drawFloorPattern(ctx, mapId, x, y, px, py) {
@@ -1076,7 +1260,7 @@ export class BomberView {
     ctx.restore();
   }
 
-  _drawPlayer(ctx, p, isMe, nowMs) {
+  _drawPlayer(ctx, p, isMe, nowMs, inCountdown = false) {
     const cx = (p.x + 0.5) * TILE_PX;
     const cy = (p.y + 0.5) * TILE_PX;
     const colorInfo = COLOR_BY_ID[p.color] || PLAYER_COLORS[0];
@@ -1208,6 +1392,18 @@ export class BomberView {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(shortName, cx, pillY + 8.5);
+
+    // Clear "BẠN ↓" spawn locator during 3-2-1 countdown
+    if (isMe && inCountdown) {
+      const bounce = this.reducedMotion ? 0 : Math.sin(nowMs / 130) * 4;
+      const tipY = pillY - 12 + bounce;
+      ctx.font = '800 13px "Baloo 2", sans-serif';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#16213e';
+      ctx.strokeText('BẠN ↓', cx, tipY);
+      ctx.fillStyle = '#ffd23f';
+      ctx.fillText('BẠN ↓', cx, tipY);
+    }
 
     ctx.restore();
   }

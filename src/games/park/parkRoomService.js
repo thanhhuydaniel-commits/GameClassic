@@ -17,8 +17,8 @@ export { normalizeRoomCode, sanitizePlayerName };
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOT_PATH = 'parkRooms';
-const FB_STATE_THROTTLE_MS = 90;
-const FB_INPUT_THROTTLE_MS = 45;
+const FB_STATE_THROTTLE_MS = 65;
+const FB_INPUT_THROTTLE_MS = 35;
 
 function generateRoomCode() {
   let code = '';
@@ -302,7 +302,7 @@ export class ParkRoomService {
       ts: Date.now(),
     };
 
-    if (!this.isHost && this.rtcMesh?.sendToHost({ t: 'input', ...payload })) {
+    if (!this.isHost && this.rtcMesh?.sendToHost({ t: 'input', ...payload }, { reliable: true })) {
       return Promise.resolve();
     }
 
@@ -323,12 +323,11 @@ export class ParkRoomService {
     if (!this.activeRoomCode || !this.isHost || !snapshot) return Promise.resolve();
     const now = Date.now();
 
+    const important = snapshot.status !== this._lastFbStatus || snapshot.levelIndex !== this._lastFbLevel;
     let p2pResult = { sentCount: 0, totalPeers: 0, allSent: false };
     if (this.rtcMesh) {
-      p2pResult = this.rtcMesh.broadcast({ t: 'state', s: snapshot });
+      p2pResult = this.rtcMesh.broadcast({ t: 'state', s: snapshot }, { reliable: important });
     }
-
-    const important = snapshot.status !== this._lastFbStatus || snapshot.levelIndex !== this._lastFbLevel;
     const needFb = forceFirebase || important || (!p2pResult.allSent && now - this._lastFbStateAt >= FB_STATE_THROTTLE_MS);
 
     if (needFb) {
@@ -385,19 +384,76 @@ export class ParkRoomService {
     this._onNetworkStatusChange = onNetworkStatusChange || null;
     this._initRtcMesh(roomCode);
 
-    const unsubRoom = onValue(ref(db, `${ROOT_PATH}/${roomCode}`), (snap) => {
+    // Listen only to lightweight room metadata keys (never root room node, which contains high-freq state/inputs/rtc!)
+    const roomMeta = {
+      hostUid: null,
+      status: 'waiting',
+      config: { startLevel: 0 },
+      currentLevel: 0,
+      matchSeq: 1,
+      players: {},
+      usedColors: {},
+      state: null,
+    };
+    let roomDeleted = false;
+    let roomReady = false;
+    let emitQueued = false;
+
+    const emitRoomMeta = () => {
+      if (roomDeleted || !roomReady || emitQueued) return;
+      emitQueued = true;
+      queueMicrotask(() => {
+        emitQueued = false;
+        if (roomDeleted) return;
+        if (this.isHost && this.rtcMesh) {
+          const guestUids = Object.keys(roomMeta.players || {}).filter((uid) => uid !== this.myUid);
+          this.rtcMesh.syncPeers(guestUids);
+        }
+        if (onRoomUpdate) onRoomUpdate({ ...roomMeta });
+      });
+    };
+
+    const metaKeys = ['status', 'config', 'currentLevel', 'matchSeq', 'players', 'usedColors'];
+    const base = `${ROOT_PATH}/${roomCode}`;
+
+    const unsubHost = onValue(ref(db, `${base}/hostUid`), (snap) => {
       if (!snap.exists()) {
+        roomDeleted = true;
         if (onRoomDeleted) onRoomDeleted();
         return;
       }
-      const data = snap.val();
-      if (this.isHost && this.rtcMesh) {
-        const guestUids = Object.keys(data.players || {}).filter((uid) => uid !== this.myUid);
-        this.rtcMesh.syncPeers(guestUids);
+      roomMeta.hostUid = snap.val();
+      if (!roomReady) {
+        get(ref(db, base))
+          .then((fullSnap) => {
+            if (roomDeleted) return;
+            if (!fullSnap.exists()) {
+              roomDeleted = true;
+              if (onRoomDeleted) onRoomDeleted();
+              return;
+            }
+            const data = fullSnap.val();
+            metaKeys.forEach((k) => {
+              if (data[k] !== undefined) roomMeta[k] = data[k];
+            });
+            roomMeta.state = data.state || null;
+            roomReady = true;
+            emitRoomMeta();
+          })
+          .catch(() => {});
+      } else {
+        emitRoomMeta();
       }
-      if (onRoomUpdate) onRoomUpdate(data);
     });
-    this.unsubscribers.push(unsubRoom);
+    this.unsubscribers.push(unsubHost);
+
+    metaKeys.forEach((key) => {
+      const unsub = onValue(ref(db, `${base}/${key}`), (snap) => {
+        roomMeta[key] = snap.exists() ? snap.val() : (key === 'players' || key === 'usedColors' ? {} : roomMeta[key]);
+        emitRoomMeta();
+      });
+      this.unsubscribers.push(unsub);
+    });
 
     if (onInputsUpdate) {
       const unsubInputs = onValue(ref(db, `${ROOT_PATH}/${roomCode}/inputs`), (snap) => {
@@ -420,7 +476,20 @@ export class ParkRoomService {
 
     if (onStateUpdate) {
       const unsubState = onValue(ref(db, `${ROOT_PATH}/${roomCode}/state`), (snap) => {
-        if (snap.exists()) onStateUpdate(snap.val());
+        if (!snap.exists()) return;
+        const val = snap.val();
+        roomMeta.state = val;
+        // Skip routine Firebase state snapshots when P2P is active to prevent rubber-banding
+        const isCritical =
+          val?.status === 'finished' ||
+          val?.status === 'level_clear' ||
+          val?.status === 'resetting' ||
+          val?.levelIndex !== this._lastFbLevel;
+        if (!this.isHost && this.rtcMesh?.isP2PReady() && !isCritical) {
+          return;
+        }
+        this._lastFbLevel = val?.levelIndex ?? this._lastFbLevel;
+        onStateUpdate(val);
       });
       this.unsubscribers.push(unsubState);
     }

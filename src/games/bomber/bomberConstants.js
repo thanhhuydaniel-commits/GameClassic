@@ -11,7 +11,9 @@ export const BOMB_FUSE_MS = 2200;
 export const EXPLOSION_DURATION_MS = 480;
 export const SUDDEN_DEATH_START_SEC = 20;
 export const SUDDEN_DEATH_INTERVAL_MS = 450;
+export const ROUND_COUNTDOWN_MS = 2400; // 3-2-1 (800ms each) before movement & bombs unlock
 export const INTERMISSION_DURATION_MS = 2600;
+export const MATCH_END_DELAY_MS = 2400; // Dramatic pause before showing Result leaderboard
 export const SHIELD_INVULN_MS = 1200;
 export const BOMB_SLIDE_SPEED = 9.5; // tiles per second
 

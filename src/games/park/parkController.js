@@ -43,6 +43,7 @@ export class ParkController {
     this.lastAppliedResetSeq = new Map();
     this.lastSnapshotPushAt = 0;
     this.lastSentInputSig = '';
+    this.lastSentInputAt = 0;
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this.lastAcceptedTickSeq = -1;
@@ -637,8 +638,11 @@ export class ParkController {
   _sendGuestInputIfChanged() {
     const inp = this._readSingleOnlineInput();
     const sig = `${inp.left ? 1 : 0}${inp.right ? 1 : 0}${inp.jump ? 1 : 0}:${this.localResetSeq}`;
-    if (sig === this.lastSentInputSig) return;
+    const now = performance.now();
+    const active = inp.left || inp.right || inp.jump;
+    if (sig === this.lastSentInputSig && (!active || now - this.lastSentInputAt < 180)) return;
     this.lastSentInputSig = sig;
+    this.lastSentInputAt = now;
     this.roomService
       .sendInput({
         left: inp.left,
@@ -652,7 +656,7 @@ export class ParkController {
   _onGuestSnapshot(snapshot) {
     if (!snapshot || this.roomService.isHost) return;
     const seq = Number(snapshot.tickSeq);
-    if (Number.isFinite(seq) && seq < this.lastAcceptedTickSeq) return;
+    if (Number.isFinite(seq) && seq <= this.lastAcceptedTickSeq) return;
     if (Number.isFinite(seq)) this.lastAcceptedTickSeq = seq;
 
     const prevState = this.model.getState();
@@ -679,7 +683,9 @@ export class ParkController {
       return this.guestRenderState;
     }
 
-    const alpha = Math.min(1, dtMs / 45);
+    const dtSec = dtMs / 1000;
+    const isP2P = this.roomService.getNetworkStatus?.().mode === 'p2p';
+    const alpha = 1 - Math.exp(-(isP2P ? 24 : 15) * dtSec);
     const prevPlayers = new Map((this.guestRenderState.players || []).map((p) => [p.id, p]));
     const prevBoxes = new Map((this.guestRenderState.boxes || []).map((b) => [b.id, b]));
     const prevElevators = new Map((this.guestRenderState.elevators || []).map((e) => [e.id, e]));

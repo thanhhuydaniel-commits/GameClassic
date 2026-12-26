@@ -17,8 +17,8 @@ export { normalizeRoomCode, sanitizePlayerName };
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOT_PATH = 'bomberRooms';
-const FB_STATE_THROTTLE_MS = 90;
-const FB_INPUT_THROTTLE_MS = 45;
+const FB_STATE_THROTTLE_MS = 65;
+const FB_INPUT_THROTTLE_MS = 35;
 const FULL_GRID_REFRESH_MS = 1000;
 
 function generateRoomCode() {
@@ -391,7 +391,7 @@ export class BomberRoomService {
       dy: clampedDy,
       bombSeq: cleanSeq,
       ts: Date.now(),
-    })) {
+    }, { reliable: true })) {
       return Promise.resolve();
     }
 
@@ -534,20 +534,76 @@ export class BomberRoomService {
     this._onNetworkStatusChange = onNetworkStatusChange || null;
     this._initRtcMesh(roomCode);
 
-    const roomRef = ref(db, `${ROOT_PATH}/${roomCode}`);
-    const unsubRoom = onValue(roomRef, (snap) => {
+    // Listen only to lightweight room metadata keys (never root room node, which contains high-freq state/inputs/rtc!)
+    const roomMeta = {
+      hostUid: null,
+      status: 'waiting',
+      config: { duration: 90, totalSets: 3, mapMode: 'random' },
+      currentSet: 1,
+      matchSeq: 1,
+      players: {},
+      usedColors: {},
+      state: null,
+    };
+    let roomDeleted = false;
+    let roomReady = false;
+    let emitQueued = false;
+
+    const emitRoomMeta = () => {
+      if (roomDeleted || !roomReady || emitQueued) return;
+      emitQueued = true;
+      queueMicrotask(() => {
+        emitQueued = false;
+        if (roomDeleted) return;
+        if (this.isHost && this.rtcMesh) {
+          const guestUids = Object.keys(roomMeta.players || {}).filter((uid) => uid !== this.myUid);
+          this.rtcMesh.syncPeers(guestUids);
+        }
+        if (onRoomUpdate) onRoomUpdate({ ...roomMeta });
+      });
+    };
+
+    const metaKeys = ['status', 'config', 'currentSet', 'matchSeq', 'players', 'usedColors'];
+    const base = `${ROOT_PATH}/${roomCode}`;
+
+    const unsubHost = onValue(ref(db, `${base}/hostUid`), (snap) => {
       if (!snap.exists()) {
+        roomDeleted = true;
         if (onRoomDeleted) onRoomDeleted();
         return;
       }
-      const data = snap.val();
-      if (this.isHost && this.rtcMesh) {
-        const guestUids = Object.keys(data.players || {}).filter((uid) => uid !== this.myUid);
-        this.rtcMesh.syncPeers(guestUids);
+      roomMeta.hostUid = snap.val();
+      if (!roomReady) {
+        get(ref(db, base))
+          .then((fullSnap) => {
+            if (roomDeleted) return;
+            if (!fullSnap.exists()) {
+              roomDeleted = true;
+              if (onRoomDeleted) onRoomDeleted();
+              return;
+            }
+            const data = fullSnap.val();
+            metaKeys.forEach((k) => {
+              if (data[k] !== undefined) roomMeta[k] = data[k];
+            });
+            roomMeta.state = data.state || null;
+            roomReady = true;
+            emitRoomMeta();
+          })
+          .catch(() => {});
+      } else {
+        emitRoomMeta();
       }
-      if (onRoomUpdate) onRoomUpdate(data);
     });
-    this.unsubscribers.push(unsubRoom);
+    this.unsubscribers.push(unsubHost);
+
+    metaKeys.forEach((key) => {
+      const unsub = onValue(ref(db, `${base}/${key}`), (snap) => {
+        roomMeta[key] = snap.exists() ? snap.val() : (key === 'players' || key === 'usedColors' ? {} : roomMeta[key]);
+        emitRoomMeta();
+      });
+      this.unsubscribers.push(unsub);
+    });
 
     if (onInputsUpdate) {
       const unsubInputs = onValue(ref(db, `${ROOT_PATH}/${roomCode}/inputs`), (snap) => {
@@ -577,7 +633,16 @@ export class BomberRoomService {
       const unsubState = onValue(ref(db, `${ROOT_PATH}/${roomCode}/state`), (snap) => {
         if (!snap.exists()) return;
         const val = snap.val();
+        roomMeta.state = val;
         if (val?.grid) this._lastReceivedGrid = val.grid;
+        const isCritical =
+          val?.status === 'finished' ||
+          val?.status === 'intermission' ||
+          val?.currentSet !== this._lastFbSet;
+        if (!this.isHost && this.rtcMesh?.isP2PReady() && !isCritical) {
+          return;
+        }
+        this._lastFbSet = val?.currentSet ?? this._lastFbSet;
         onStateUpdate(val);
       });
       this.unsubscribers.push(unsubState);

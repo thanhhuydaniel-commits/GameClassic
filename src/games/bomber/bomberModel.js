@@ -5,7 +5,9 @@ import {
   EXPLOSION_DURATION_MS,
   SUDDEN_DEATH_START_SEC,
   SUDDEN_DEATH_INTERVAL_MS,
+  ROUND_COUNTDOWN_MS,
   INTERMISSION_DURATION_MS,
+  MATCH_END_DELAY_MS,
   SHIELD_INVULN_MS,
   BOMB_SLIDE_SPEED,
   BASE_PLAYER_SPEED,
@@ -141,6 +143,7 @@ export class BomberModel {
     this._lastMapId = null;
     this._mapDeck = [];
     this.timeRemainingMs = 90000;
+    this.countdownMs = 0;
     this.intermissionRemainingMs = 0;
     this.suddenDeathActive = false;
     this.suddenDeathIndex = 0;
@@ -215,6 +218,8 @@ export class BomberModel {
         canKick: false,
         hasPierce: false,
         invulnMs: 0,
+        deathReason: '',
+        killedByName: '',
         wins: 0,
         kills: 0,
         score: 0,
@@ -231,6 +236,7 @@ export class BomberModel {
     this.status = 'playing';
     this.mapId = this._pickNextMapId();
     this.timeRemainingMs = this.duration * 1000;
+    this.countdownMs = ROUND_COUNTDOWN_MS;
     this.intermissionRemainingMs = 0;
     this.suddenDeathActive = false;
     this.suddenDeathIndex = 0;
@@ -258,6 +264,8 @@ export class BomberModel {
       p.canKick = false;
       p.hasPierce = false;
       p.invulnMs = 0;
+      p.deathReason = '';
+      p.killedByName = '';
     });
 
     return this.getState();
@@ -299,7 +307,7 @@ export class BomberModel {
   }
 
   placeBomb(playerId) {
-    if (this.status !== 'playing') return null;
+    if (this.status !== 'playing' || this.countdownMs > 0) return null;
     const player = this.players.find((p) => p.id === String(playerId));
     if (!player || !player.alive) return null;
     if (player.activeBombs >= player.maxBombs) return null;
@@ -341,14 +349,40 @@ export class BomberModel {
     this._tickSeq += 1;
 
     if (this.status === 'intermission') {
+      // Let active explosions finish animating naturally during the end-of-round pause
+      for (let i = this.explosions.length - 1; i >= 0; i -= 1) {
+        this.explosions[i].remainingMs -= dtMs;
+        if (this.explosions[i].remainingMs <= 0) {
+          this.explosions.splice(i, 1);
+        }
+      }
       this.intermissionRemainingMs = Math.max(0, this.intermissionRemainingMs - dtMs);
       if (this.intermissionRemainingMs <= 0) {
-        this.startRound(this.currentSet + 1);
+        if (this.currentSet >= this.totalSets) {
+          this.status = 'finished';
+          events.push({ type: 'match_end', leaderboard: this.getLeaderboard() });
+        } else {
+          this.startRound(this.currentSet + 1);
+        }
       }
       return { events };
     }
 
     if (this.status !== 'playing') {
+      return { events };
+    }
+
+    // 3-2-1 round start countdown: lock movement & discard any accidental bomb inputs
+    if (this.countdownMs > 0) {
+      for (const [, inp] of this._inputs) {
+        if (inp) inp.queuedBomb = false;
+      }
+      const prevDigit = Math.ceil(this.countdownMs / 800);
+      this.countdownMs = Math.max(0, this.countdownMs - dtMs);
+      const nextDigit = Math.ceil(this.countdownMs / 800);
+      if (nextDigit !== prevDigit) {
+        events.push({ type: 'countdown_tick', value: nextDigit });
+      }
       return { events };
     }
 
@@ -602,7 +636,7 @@ export class BomberModel {
    * Mutates only `player.x`, `player.y`, `player.dir` (no timers, bombs, or eliminations).
    */
   predictPlayerMove(playerId, { dx = 0, dy = 0, preferAxis = null } = {}, rawDtMs = 16) {
-    if (this.status !== 'playing') return null;
+    if (this.status !== 'playing' || this.countdownMs > 0) return null;
     const player = this.players.find((p) => p.id === String(playerId));
     if (!player || !player.alive) return null;
 
@@ -896,7 +930,7 @@ export class BomberModel {
     for (let i = 0; i < this.players.length; i += 1) {
       const p = this.players[i];
       if (p.alive && overlapsTile(p.x, p.y, x, y, PLAYER_HALF * 0.9)) {
-        this._eliminatePlayer(p, null, events);
+        this._eliminatePlayer(p, null, events, 'sudden');
       }
     }
 
@@ -916,17 +950,41 @@ export class BomberModel {
     this._eliminatePlayer(victim, killerId, events);
   }
 
-  _eliminatePlayer(victim, killerId, events) {
+  _eliminatePlayer(victim, killerId, events, cause = 'bomb') {
     if (!victim.alive) return;
     victim.alive = false;
-    if (killerId && killerId !== victim.id) {
+    let killerName = '';
+    if (cause === 'sudden') {
+      victim.deathReason = 'sudden';
+      victim.killedByName = '';
+    } else if (killerId && killerId === victim.id) {
+      victim.deathReason = 'self';
+      victim.killedByName = victim.name;
+      killerName = victim.name;
+    } else if (killerId) {
       const killer = this.players.find((p) => p.id === killerId);
       if (killer) {
         killer.kills += 1;
         killer.score += 25;
+        killerName = killer.name;
       }
+      victim.deathReason = 'bomb';
+      victim.killedByName = killerName;
+    } else {
+      victim.deathReason = 'bomb';
+      victim.killedByName = '';
     }
-    events.push({ type: 'kill', victimId: victim.id, killerId: killerId || null });
+    events.push({
+      type: 'kill',
+      victimId: victim.id,
+      victimName: victim.name,
+      victimColor: victim.color,
+      killerId: killerId || null,
+      killedByName: killerName,
+      deathReason: victim.deathReason,
+      x: victim.x,
+      y: victim.y,
+    });
   }
 
   _concludeRound(alivePlayers, events) {
@@ -947,18 +1005,15 @@ export class BomberModel {
     events.push({
       type: 'round_end',
       currentSet: this.currentSet,
+      isFinalSet: this.currentSet >= this.totalSets,
       winnerId: this.roundWinnerId,
       reason: this.roundEndReason,
     });
 
-    if (this.currentSet >= this.totalSets) {
-      this.status = 'finished';
-      this.intermissionRemainingMs = 0;
-      events.push({ type: 'match_end', leaderboard: this.getLeaderboard() });
-    } else {
-      this.status = 'intermission';
-      this.intermissionRemainingMs = INTERMISSION_DURATION_MS;
-    }
+    // Always pause in intermission first so final explosion & death effects read clearly
+    this.status = 'intermission';
+    this.intermissionRemainingMs =
+      this.currentSet >= this.totalSets ? MATCH_END_DELAY_MS : INTERMISSION_DURATION_MS;
   }
 
   /**
@@ -1059,6 +1114,7 @@ export class BomberModel {
       mapName: theme.name,
       mapMode: this.mapMode,
       timeRemainingMs: Math.round(this.timeRemainingMs),
+      countdownMs: Math.round(this.countdownMs),
       intermissionRemainingMs: Math.round(this.intermissionRemainingMs),
       suddenDeathActive: this.suddenDeathActive,
       suddenDeathIndex: this.suddenDeathIndex,
@@ -1116,6 +1172,8 @@ export class BomberModel {
       canKick: Boolean(p.canKick),
       hasPierce: Boolean(p.hasPierce),
       invulnMs: Math.round(p.invulnMs || 0),
+      deathReason: p.deathReason || '',
+      killedByName: p.killedByName || '',
       wins: p.wins,
       kills: p.kills,
       score: p.score,
@@ -1158,7 +1216,9 @@ export class BomberModel {
       mapId: this.mapId,
       mapMode: this.mapMode,
       timeRemainingMs: Math.round(this.timeRemainingMs),
-      intermissionRemainingMs: Math.round(this.intermissionRemainingMs),
+      // Reuse intermissionRemainingMs (0..10000 in Firebase rules) to carry countdownMs while status === 'playing'
+      intermissionRemainingMs:
+        this.status === 'playing' ? Math.round(this.countdownMs) : Math.round(this.intermissionRemainingMs),
       suddenDeathActive: Boolean(this.suddenDeathActive),
       suddenDeathIndex: this.suddenDeathIndex,
       roundWinnerId: this.roundWinnerId || '',
@@ -1182,7 +1242,14 @@ export class BomberModel {
     this.mapId = MAP_THEMES[snapshot.mapId] ? snapshot.mapId : 'meadow';
     this.mapMode = snapshot.mapMode || 'random';
     this.timeRemainingMs = Number(snapshot.timeRemainingMs) || 0;
-    this.intermissionRemainingMs = Number(snapshot.intermissionRemainingMs) || 0;
+    const rawPhaseMs = Number(snapshot.intermissionRemainingMs) || 0;
+    if (this.status === 'playing') {
+      this.countdownMs = rawPhaseMs;
+      this.intermissionRemainingMs = 0;
+    } else {
+      this.countdownMs = 0;
+      this.intermissionRemainingMs = rawPhaseMs;
+    }
     this.suddenDeathActive = Boolean(snapshot.suddenDeathActive);
     this.suddenDeathIndex = Number(snapshot.suddenDeathIndex) || 0;
     this.roundWinnerId = snapshot.roundWinnerId || null;
@@ -1202,6 +1269,8 @@ export class BomberModel {
         canKick: Boolean(p.canKick),
         hasPierce: Boolean(p.hasPierce),
         invulnMs: Number(p.invulnMs) || 0,
+        deathReason: p.deathReason || '',
+        killedByName: p.killedByName || '',
         botDifficulty: p.botDifficulty || null,
         rematch: Boolean(p.rematch),
       }));
