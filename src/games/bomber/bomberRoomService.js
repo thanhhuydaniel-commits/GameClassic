@@ -421,15 +421,17 @@ export class BomberRoomService {
    * Sends ultra-compact delta packet over P2P DataChannel; uses non-blocking throttled Firebase
    * fallback ONLY when any guest isn't on P2P or on critical status/round transitions.
    */
-  publishState(snapshot, { forceFirebase = false } = {}) {
+  publishState(snapshot, { forceFirebase = false, getFirebaseSnapshot = null } = {}) {
     if (!this.activeRoomCode || !this.isHost || !snapshot) return Promise.resolve();
     const now = Date.now();
+    const statusChanged = snapshot.status !== this._lastFbStatus || snapshot.currentSet !== this._lastFbSet;
 
-    // 1. P2P broadcast (30Hz, omit unchanged grid except periodic 1s full-grid refresh)
+    // 1. P2P broadcast (45Hz, omit unchanged grid except periodic 1s full-grid refresh)
     let p2pResult = { sentCount: 0, totalPeers: 0, allSent: false };
     if (this.rtcMesh) {
       const needFullGrid =
         forceFirebase ||
+        statusChanged ||
         snapshot.grid !== this._lastSentGrid ||
         now - this._lastFullGridSentAt >= FULL_GRID_REFRESH_MS;
 
@@ -441,11 +443,10 @@ export class BomberRoomService {
         this._lastSentGrid = snapshot.grid || '';
         this._lastFullGridSentAt = now;
       }
-      p2pResult = this.rtcMesh.broadcast({ t: 'state', s: p2pSnap });
+      p2pResult = this.rtcMesh.broadcast({ t: 'state', s: p2pSnap }, { reliable: statusChanged });
     }
 
     // 2. Non-blocking Firebase fallback (never await-blocks the Host tick loop!)
-    const statusChanged = snapshot.status !== this._lastFbStatus || snapshot.currentSet !== this._lastFbSet;
     const needFirebaseFallback =
       forceFirebase ||
       statusChanged ||
@@ -455,12 +456,13 @@ export class BomberRoomService {
       this._lastFbStateAt = now;
       this._lastFbStatus = snapshot.status;
       this._lastFbSet = snapshot.currentSet;
+      const fbSnap = typeof getFirebaseSnapshot === 'function' ? getFirebaseSnapshot() : snapshot;
       const db = this._requireDb();
       const base = `${ROOT_PATH}/${this.activeRoomCode}`;
       update(ref(db), {
-        [`${base}/state`]: snapshot,
-        [`${base}/status`]: snapshot.status,
-        [`${base}/currentSet`]: snapshot.currentSet,
+        [`${base}/state`]: fbSnap,
+        [`${base}/status`]: fbSnap.status,
+        [`${base}/currentSet`]: fbSnap.currentSet,
       }).catch(() => {});
     }
 

@@ -9,7 +9,7 @@ const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
 const FIXED_SIM_DT_MS = 1000 / 60; // 60Hz deterministic fixed timestep for Host simulation
 const MAX_SIM_FRAME_DT_MS = 100; // Clamp against spiral-of-death on background tab resume
 const MAX_SIM_STEPS_PER_TICK = 4;
-const P2P_BROADCAST_INTERVAL_MS = 33; // ~30Hz P2P state broadcast
+const P2P_BROADCAST_INTERVAL_MS = 22; // ~45Hz P2P state broadcast
 
 const KEY_TO_DIR = {
   ArrowUp: 'up',
@@ -447,12 +447,16 @@ export class BomberController {
     this._stopLoop();
     this.lastFrameTime = performance.now();
 
-    // Online Host runs a Fixed-Timestep 60Hz simulation loop via setInterval decoupled from rAF
-    // so unfocused host windows (e.g. 2-window local testing) keep simulating & broadcasting smoothly!
+    // Online Host runs Fixed-Timestep 60Hz locked to rAF when visible (zero judder!),
+    // with a lightweight setInterval fallback ONLY when tab is hidden.
     if (this.mode === 'online' && this.roomService.isHost) {
       this.hostLastSimTime = performance.now();
       this.hostSimAccumulator = 0;
-      this.hostSimTimerId = setInterval(() => this._tickHostFixedSim(), 16);
+      this.hostSimTimerId = setInterval(() => {
+        if (document.visibilityState === 'hidden') {
+          this._tickHostFixedSim();
+        }
+      }, 50);
     }
 
     const tick = (nowMs) => {
@@ -480,12 +484,11 @@ export class BomberController {
     this.rafId = requestAnimationFrame(tick);
   }
 
-  _tickHostFixedSim() {
+  _tickHostFixedSim(nowMs = performance.now()) {
     if (this.screen !== 'play' || this.mode !== 'online' || !this.roomService.isHost) {
       return;
     }
 
-    const nowMs = performance.now();
     const elapsed = Math.min(MAX_SIM_FRAME_DT_MS, Math.max(0, nowMs - this.hostLastSimTime));
     this.hostLastSimTime = nowMs;
     this.hostSimAccumulator += elapsed;
@@ -545,11 +548,12 @@ export class BomberController {
 
     const state = this.model.getState();
 
-    // Broadcast at 30Hz via P2P DataChannel (and non-blocking Firebase fallback when needed)
+    // Broadcast at 45Hz via compact P2P DataChannel (and non-blocking Firebase fallback when needed)
     if (hasImportantEvent || nowMs - this.lastSnapshotPushAt >= P2P_BROADCAST_INTERVAL_MS) {
       this.lastSnapshotPushAt = nowMs;
-      this.roomService.publishState(this.model.exportSnapshot(), {
+      this.roomService.publishState(this.model.exportP2PSnapshot(), {
         forceFirebase: hasImportantEvent,
+        getFirebaseSnapshot: () => this.model.exportSnapshot(),
       });
     }
 
@@ -608,7 +612,9 @@ export class BomberController {
     const myUid = this.roomService.myUid;
 
     if (this.roomService.isHost) {
-      // Host simulation runs on fixed-timestep interval; rAF only renders smoothly
+      // Advance Host simulation in lockstep with rAF when visible for zero-judder motion
+      this._tickHostFixedSim(nowMs);
+      if (this.screen !== 'play') return;
       const state = this.model.getState();
       this._renderPlayState(state, myUid, nowMs);
       if (state.status === 'finished') {

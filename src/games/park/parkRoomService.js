@@ -319,7 +319,7 @@ export class ParkRoomService {
     return Promise.resolve();
   }
 
-  publishState(snapshot, { forceFirebase = false } = {}) {
+  publishState(snapshot, { forceFirebase = false, getFirebaseSnapshot = null } = {}) {
     if (!this.activeRoomCode || !this.isHost || !snapshot) return Promise.resolve();
     const now = Date.now();
 
@@ -334,12 +334,13 @@ export class ParkRoomService {
       this._lastFbStateAt = now;
       this._lastFbStatus = snapshot.status;
       this._lastFbLevel = snapshot.levelIndex;
+      const fbSnap = typeof getFirebaseSnapshot === 'function' ? getFirebaseSnapshot() : snapshot;
       const db = this._requireDb();
       const base = `${ROOT_PATH}/${this.activeRoomCode}`;
       update(ref(db), {
-        [`${base}/state`]: snapshot,
-        [`${base}/status`]: snapshot.status,
-        [`${base}/currentLevel`]: snapshot.levelIndex,
+        [`${base}/state`]: fbSnap,
+        [`${base}/status`]: fbSnap.status,
+        [`${base}/currentLevel`]: fbSnap.levelIndex,
       }).catch(() => {});
     }
 

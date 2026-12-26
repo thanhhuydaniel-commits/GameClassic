@@ -8,12 +8,31 @@ import {
   onDisconnect,
 } from 'firebase/database';
 
-export const RTC_ICE_SERVERS = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
-];
+function buildIceServers() {
+  const servers = [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+  ];
+  const env = typeof import.meta !== 'undefined' ? import.meta.env : null;
+  const rawTurn = env?.VITE_TURN_URL?.trim();
+  if (rawTurn) {
+    const urls = rawTurn
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      const turnEntry = { urls };
+      if (env?.VITE_TURN_USERNAME?.trim()) turnEntry.username = env.VITE_TURN_USERNAME.trim();
+      if (env?.VITE_TURN_CREDENTIAL?.trim()) turnEntry.credential = env.VITE_TURN_CREDENTIAL.trim();
+      servers.push(turnEntry);
+    }
+  }
+  return servers;
+}
+
+export const RTC_ICE_SERVERS = buildIceServers();
 
 const DATA_CHANNEL_LABEL = 'game-fast';
 const DATA_CHANNEL_OPTIONS = {
@@ -25,6 +44,7 @@ const RELIABLE_CHANNEL_OPTIONS = {
   ordered: true,
 };
 const MAX_FAST_BUFFERED_BYTES = 65536;
+const MAX_HOST_RETRIES = 2;
 
 function createFirebaseSignalAdapter(db) {
   return {
@@ -69,7 +89,7 @@ export class RtcStarMesh {
     hostUid = null,
     onMessage = null,
     onStatusChange = null,
-    connectTimeoutMs = 4500,
+    connectTimeoutMs = 7000,
     pingIntervalMs = 2000,
     PeerConnectionImpl = typeof globalThis !== 'undefined' ? globalThis.RTCPeerConnection : undefined,
   }) {
@@ -141,11 +161,15 @@ export class RtcStarMesh {
     this._emitStatus();
   }
 
-  _startHostPeer(guestUid) {
+  _startHostPeer(guestUid, attempt = 0) {
     const peerPath = `${this.rtcBasePath}/${guestUid}`;
-    const pc = new this.PeerConnectionImpl({ iceServers: RTC_ICE_SERVERS });
+    const pc = new this.PeerConnectionImpl({
+      iceServers: RTC_ICE_SERVERS,
+      iceCandidatePoolSize: 4,
+    });
     const channel = pc.createDataChannel(DATA_CHANNEL_LABEL, DATA_CHANNEL_OPTIONS);
     const reliableChannel = pc.createDataChannel(RELIABLE_CHANNEL_LABEL, RELIABLE_CHANNEL_OPTIONS);
+    const offerTs = Date.now();
 
     const peer = {
       uid: guestUid,
@@ -153,11 +177,14 @@ export class RtcStarMesh {
       channel,
       reliableChannel,
       state: 'connecting',
+      attempt,
+      offerTs,
       remoteDescSet: false,
       pendingIce: [],
       unsubs: [],
       disconnectRef: null,
       timeoutId: null,
+      retryTimerId: null,
       rttMs: null,
     };
 
@@ -167,7 +194,7 @@ export class RtcStarMesh {
     this._wirePeerLifecycle(peer);
 
     pc.onicecandidate = (event) => {
-      if (this.destroyed || !event?.candidate?.candidate) return;
+      if (this.destroyed || this.peers.get(guestUid) !== peer || !event?.candidate?.candidate) return;
       this.signal.push(`${peerPath}/hostIce`, {
         candidate: String(event.candidate.candidate).slice(0, 1024),
         sdpMid: String(event.candidate.sdpMid || '').slice(0, 64),
@@ -177,9 +204,10 @@ export class RtcStarMesh {
       });
     };
 
-    // Listen for Guest answer
+    // Listen for Guest answer matching this offer attempt
     const unsubAnswer = this.signal.onValue(`${peerPath}/answer`, async (answer) => {
-      if (this.destroyed || !answer?.sdp || peer.remoteDescSet) return;
+      if (this.destroyed || this.peers.get(guestUid) !== peer || !answer?.sdp || peer.remoteDescSet) return;
+      if (typeof answer.ts === 'number' && answer.ts + 500 < peer.offerTs) return;
       try {
         await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
         peer.remoteDescSet = true;
@@ -192,19 +220,21 @@ export class RtcStarMesh {
 
     // Listen for Guest ICE candidates
     const unsubIce = this.signal.onChildAdded(`${peerPath}/guestIce`, (cand) => {
+      if (this.peers.get(guestUid) !== peer) return;
       this._handleRemoteIce(peer, cand);
     });
     peer.unsubs.push(unsubIce);
 
-    // Create & publish offer
+    // Clear stale signaling (on retry) then create & publish fresh offer
     Promise.resolve()
+      .then(() => (attempt > 0 ? this.signal.remove(peerPath) : null))
       .then(() => pc.createOffer())
       .then((offer) => pc.setLocalDescription(offer).then(() => offer))
       .then((offer) => {
-        if (this.destroyed) return;
+        if (this.destroyed || this.peers.get(guestUid) !== peer) return;
         this.signal.set(`${peerPath}/offer`, {
           sdp: String(offer.sdp || '').slice(0, 8192),
-          ts: Date.now(),
+          ts: peer.offerTs,
         });
       })
       .catch(() => {
@@ -213,13 +243,31 @@ export class RtcStarMesh {
       });
   }
 
+  _scheduleHostRetry(peer) {
+    if (this.destroyed || !this.isHost) return;
+    if (peer.attempt >= MAX_HOST_RETRIES || peer.retryTimerId) return;
+    const guestUid = peer.uid;
+    const nextAttempt = peer.attempt + 1;
+    peer.retryTimerId = setTimeout(() => {
+      if (this.destroyed || this.peers.get(guestUid) !== peer) return;
+      if (peer.channel?.readyState === 'open') return;
+      this._closePeer(guestUid, false);
+      this._startHostPeer(guestUid, nextAttempt);
+      this._emitStatus();
+    }, 1200 * nextAttempt);
+  }
+
   _startGuestPeer() {
     const peerPath = `${this.rtcBasePath}/${this.myUid}`;
-    const pc = new this.PeerConnectionImpl({ iceServers: RTC_ICE_SERVERS });
+    const createGuestPc = () =>
+      new this.PeerConnectionImpl({
+        iceServers: RTC_ICE_SERVERS,
+        iceCandidatePoolSize: 4,
+      });
 
     const peer = {
       uid: this.hostUid || 'host',
-      pc,
+      pc: createGuestPc(),
       channel: null,
       reliableChannel: null,
       state: 'connecting',
@@ -229,46 +277,73 @@ export class RtcStarMesh {
       unsubs: [],
       disconnectRef: this.signal.onDisconnectRemove ? this.signal.onDisconnectRemove(peerPath) : null,
       timeoutId: null,
+      retryTimerId: null,
       rttMs: null,
     };
 
+    const bindGuestPc = (pc) => {
+      peer.pc = pc;
+      peer.channel = null;
+      peer.reliableChannel = null;
+      peer.remoteDescSet = false;
+      peer.pendingIce = [];
+      peer.state = 'connecting';
+      this._wirePeerLifecycle(peer);
+
+      pc.ondatachannel = (event) => {
+        if (this.destroyed || peer.pc !== pc || !event?.channel) return;
+        if (event.channel.label === RELIABLE_CHANNEL_LABEL) {
+          peer.reliableChannel = event.channel;
+          this._wireDataChannel(peer, event.channel, true);
+        } else {
+          peer.channel = event.channel;
+          this._wireDataChannel(peer, event.channel, false);
+        }
+      };
+
+      pc.onicecandidate = (event) => {
+        if (this.destroyed || peer.pc !== pc || !event?.candidate?.candidate) return;
+        this.signal.push(`${peerPath}/guestIce`, {
+          candidate: String(event.candidate.candidate).slice(0, 1024),
+          sdpMid: String(event.candidate.sdpMid || '').slice(0, 64),
+          sdpMLineIndex: Number.isInteger(event.candidate.sdpMLineIndex)
+            ? Math.max(0, Math.min(16, event.candidate.sdpMLineIndex))
+            : 0,
+        });
+      };
+    };
+
     this.peers.set(peer.uid, peer);
-    this._wirePeerLifecycle(peer);
+    bindGuestPc(peer.pc);
 
-    pc.ondatachannel = (event) => {
-      if (this.destroyed || !event?.channel) return;
-      if (event.channel.label === RELIABLE_CHANNEL_LABEL) {
-        peer.reliableChannel = event.channel;
-        this._wireDataChannel(peer, event.channel, true);
-      } else {
-        peer.channel = event.channel;
-        this._wireDataChannel(peer, event.channel, false);
-      }
-    };
-
-    pc.onicecandidate = (event) => {
-      if (this.destroyed || !event?.candidate?.candidate) return;
-      this.signal.push(`${peerPath}/guestIce`, {
-        candidate: String(event.candidate.candidate).slice(0, 1024),
-        sdpMid: String(event.candidate.sdpMid || '').slice(0, 64),
-        sdpMLineIndex: Number.isInteger(event.candidate.sdpMLineIndex)
-          ? Math.max(0, Math.min(16, event.candidate.sdpMLineIndex))
-          : 0,
-      });
-    };
-
-    // Listen for Host offer
+    // Listen for Host offer (also seamlessly accepts fresh retry offers with newer ts)
     const unsubOffer = this.signal.onValue(`${peerPath}/offer`, async (offer) => {
       if (this.destroyed || !offer?.sdp) return;
-      if (peer.remoteDescSet || (offer.ts && offer.ts === peer.lastOfferTs)) return;
-      peer.lastOfferTs = offer.ts || Date.now();
+      const incomingTs = Number(offer.ts) || Date.now();
+      if (peer.lastOfferTs && incomingTs <= peer.lastOfferTs) return;
+
+      // If Host issued a fresh retry offer, reset local PeerConnection cleanly
+      if (peer.remoteDescSet) {
+        try { peer.channel?.close(); } catch { /* ignore */ }
+        try { peer.reliableChannel?.close(); } catch { /* ignore */ }
+        try { peer.pc?.close(); } catch { /* ignore */ }
+        if (peer.timeoutId) {
+          clearTimeout(peer.timeoutId);
+          peer.timeoutId = null;
+        }
+        bindGuestPc(createGuestPc());
+      }
+
+      peer.lastOfferTs = incomingTs;
+      const activePc = peer.pc;
       try {
-        await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
+        await activePc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
+        if (peer.pc !== activePc || this.destroyed) return;
         peer.remoteDescSet = true;
         await this._flushPendingIce(peer);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        if (!this.destroyed) {
+        const answer = await activePc.createAnswer();
+        await activePc.setLocalDescription(answer);
+        if (!this.destroyed && peer.pc === activePc) {
           this.signal.set(`${peerPath}/answer`, {
             sdp: String(answer.sdp || '').slice(0, 8192),
             ts: Date.now(),
@@ -297,16 +372,18 @@ export class RtcStarMesh {
         if (!peer.channel || peer.channel.readyState !== 'open') {
           peer.state = 'timeout';
           this._emitStatus();
+          this._scheduleHostRetry(peer);
         }
       }, this.connectTimeoutMs);
     }
 
     const onConnChange = () => {
-      if (this.destroyed) return;
+      if (this.destroyed || peer.pc !== pc) return;
       const st = pc.connectionState || pc.iceConnectionState;
       if (st === 'failed' || st === 'disconnected' || st === 'closed') {
         peer.state = 'failed';
         this._emitStatus();
+        if (st === 'failed') this._scheduleHostRetry(peer);
       }
     };
 
@@ -555,6 +632,10 @@ export class RtcStarMesh {
     if (peer.timeoutId) {
       clearTimeout(peer.timeoutId);
       peer.timeoutId = null;
+    }
+    if (peer.retryTimerId) {
+      clearTimeout(peer.retryTimerId);
+      peer.retryTimerId = null;
     }
     peer.unsubs.forEach((unsub) => {
       try {

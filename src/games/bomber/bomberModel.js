@@ -1147,7 +1147,7 @@ export class BomberModel {
     };
   }
 
-  exportSnapshot() {
+  _buildCompactSnapshotParts() {
     let flatGrid = '';
     for (let y = 0; y < GRID_ROWS; y += 1) {
       for (let x = 0; x < GRID_COLS; x += 1) {
@@ -1208,7 +1208,7 @@ export class BomberModel {
       type: pu.type,
     }));
 
-    return {
+    const base = {
       status: this.status,
       currentSet: this.currentSet,
       totalSets: this.totalSets,
@@ -1224,11 +1224,36 @@ export class BomberModel {
       roundWinnerId: this.roundWinnerId || '',
       roundEndReason: this.roundEndReason || '',
       grid: flatGrid,
+      tickSeq: this._tickSeq,
+    };
+
+    return { base, compactPlayers, compactBombs, compactExplosions, compactPowerups };
+  }
+
+  /**
+   * Raw compact snapshot for WebRTC P2P DataChannel (zero double-JSON overhead).
+   */
+  exportP2PSnapshot() {
+    const { base, compactPlayers, compactBombs, compactExplosions, compactPowerups } =
+      this._buildCompactSnapshotParts();
+    return {
+      ...base,
+      players: compactPlayers,
+      bombs: compactBombs,
+      explosions: compactExplosions,
+      powerups: compactPowerups,
+    };
+  }
+
+  exportSnapshot() {
+    const { base, compactPlayers, compactBombs, compactExplosions, compactPowerups } =
+      this._buildCompactSnapshotParts();
+    return {
+      ...base,
       playersJson: JSON.stringify(compactPlayers),
       bombsJson: JSON.stringify(compactBombs),
       explosionsJson: JSON.stringify(compactExplosions),
       powerupsJson: JSON.stringify(compactPowerups),
-      tickSeq: this._tickSeq,
     };
   }
 
@@ -1263,7 +1288,10 @@ export class BomberModel {
     }
 
     try {
-      this.players = JSON.parse(snapshot.playersJson || '[]').map((p) => ({
+      const rawPlayers = Array.isArray(snapshot.players)
+        ? snapshot.players
+        : JSON.parse(snapshot.playersJson || '[]');
+      this.players = rawPlayers.map((p) => ({
         ...p,
         hasShield: Boolean(p.hasShield),
         canKick: Boolean(p.canKick),
@@ -1279,7 +1307,10 @@ export class BomberModel {
     }
 
     try {
-      this.bombs = JSON.parse(snapshot.bombsJson || '[]').map((b) => {
+      const rawBombs = Array.isArray(snapshot.bombs)
+        ? snapshot.bombs
+        : JSON.parse(snapshot.bombsJson || '[]');
+      this.bombs = rawBombs.map((b) => {
         const bx = Math.round(Number(b.x) || 0);
         const by = Math.round(Number(b.y) || 0);
         const passableBy = this.players
@@ -1299,7 +1330,10 @@ export class BomberModel {
     }
 
     try {
-      this.explosions = JSON.parse(snapshot.explosionsJson || '[]').map((e) => ({
+      const rawExplosions = Array.isArray(snapshot.explosions)
+        ? snapshot.explosions
+        : JSON.parse(snapshot.explosionsJson || '[]');
+      this.explosions = rawExplosions.map((e) => ({
         ...e,
         pierce: Boolean(e.pierce),
       }));
@@ -1308,7 +1342,9 @@ export class BomberModel {
     }
 
     try {
-      this.powerups = JSON.parse(snapshot.powerupsJson || '[]');
+      this.powerups = Array.isArray(snapshot.powerups)
+        ? snapshot.powerups.map((pu) => ({ ...pu }))
+        : JSON.parse(snapshot.powerupsJson || '[]');
     } catch {
       this.powerups = [];
     }

@@ -837,7 +837,7 @@ export class ParkModel {
     };
   }
 
-  exportSnapshot() {
+  _buildCompactState() {
     const compactPlayers = this.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -862,17 +862,42 @@ export class ParkModel {
       links: this.linkStates,
     };
 
+    const key = {
+      x: Math.round(this.key.x),
+      y: Math.round(this.key.y),
+      holderId: this.key.holderId || '',
+      used: Boolean(this.key.used),
+    };
+
+    return { compactPlayers, dyn, key };
+  }
+
+  /**
+   * Raw compact snapshot for WebRTC P2P DataChannel (zero double-JSON overhead).
+   */
+  exportP2PSnapshot() {
+    const { compactPlayers, dyn, key } = this._buildCompactState();
     return {
       status: this.status,
       levelIndex: this.levelIndex,
       elapsedTotalMs: Math.round(this.elapsedTotalMs),
       totalResets: this.totalResets,
-      keyJson: JSON.stringify({
-        x: Math.round(this.key.x),
-        y: Math.round(this.key.y),
-        holderId: this.key.holderId || '',
-        used: Boolean(this.key.used),
-      }),
+      key,
+      doorOpen: Boolean(this.door.open),
+      players: compactPlayers,
+      dyn,
+      tickSeq: this.tickSeq,
+    };
+  }
+
+  exportSnapshot() {
+    const { compactPlayers, dyn, key } = this._buildCompactState();
+    return {
+      status: this.status,
+      levelIndex: this.levelIndex,
+      elapsedTotalMs: Math.round(this.elapsedTotalMs),
+      totalResets: this.totalResets,
+      keyJson: JSON.stringify(key),
       doorOpen: Boolean(this.door.open),
       playersJson: JSON.stringify(compactPlayers),
       dynJson: JSON.stringify(dyn),
@@ -895,7 +920,9 @@ export class ParkModel {
     this.tickSeq = Number(snapshot.tickSeq) || 0;
 
     try {
-      const k = JSON.parse(snapshot.keyJson || '{}');
+      const k = snapshot.key && typeof snapshot.key === 'object'
+        ? snapshot.key
+        : JSON.parse(snapshot.keyJson || '{}');
       this.key = {
         x: Number(k.x) || this.key.x,
         y: Number(k.y) || this.key.y,
@@ -907,7 +934,10 @@ export class ParkModel {
     }
 
     try {
-      this.players = JSON.parse(snapshot.playersJson || '[]').map((p) => ({
+      const rawPlayers = Array.isArray(snapshot.players)
+        ? snapshot.players
+        : JSON.parse(snapshot.playersJson || '[]');
+      this.players = rawPlayers.map((p) => ({
         ...p,
         w: PLAYER_W,
         h: PLAYER_H,
@@ -921,7 +951,9 @@ export class ParkModel {
     }
 
     try {
-      const dyn = JSON.parse(snapshot.dynJson || '{}');
+      const dyn = snapshot.dyn && typeof snapshot.dyn === 'object'
+        ? snapshot.dyn
+        : JSON.parse(snapshot.dynJson || '{}');
       if (Array.isArray(dyn.boxes)) {
         dyn.boxes.forEach(([id, x, y, eff, pushers]) => {
           const b = this.boxes.find((item) => item.id === id);
@@ -972,5 +1004,69 @@ export class ParkModel {
     }
 
     return this.getState();
+  }
+
+  /**
+   * Lightweight local client-side prediction for Online Guests.
+   * Advances a single local player copy against static solids, boxes, and other players
+   * so keyboard/touch movement & jumps respond with 0ms local latency.
+   */
+  predictLocalPlayer(localP, { left = false, right = false, jump = false } = {}, rawDtMs = 16) {
+    if (!localP || this.status !== 'playing' || localP.enteredDoor) return localP;
+    const dtMs = clamp(Number(rawDtMs) || 16, 1, 50);
+    const dtSec = dtMs / 1000;
+    const lvl = this.getCurrentLevel();
+    const solids = this._getStaticSolids(lvl);
+    for (let i = 0; i < this.boxes.length; i += 1) {
+      solids.push(this.boxes[i]);
+    }
+    for (let i = 0; i < this.players.length; i += 1) {
+      const other = this.players[i];
+      if (other.id !== localP.id && !other.enteredDoor) {
+        solids.push(other);
+      }
+    }
+
+    const moveDir = (right ? 1 : 0) - (left ? 1 : 0);
+    if (moveDir !== 0) localP.facing = moveDir;
+    localP.vx = moveDir * MOVE_SPEED;
+
+    if (jump && localP.onGround) {
+      localP.vy = JUMP_VEL;
+      localP.onGround = false;
+    }
+
+    // Horizontal move & collide
+    localP.x = clamp(localP.x + localP.vx * dtSec, 0, WORLD_W - localP.w);
+    for (let i = 0; i < solids.length; i += 1) {
+      const s = solids[i];
+      if (rectsOverlap(localP, s)) {
+        if (localP.vx > 0) localP.x = s.x - localP.w;
+        else if (localP.vx < 0) localP.x = s.x + s.w;
+      }
+    }
+
+    // Vertical gravity & collide
+    localP.vy = Math.min(MAX_FALL_SPEED, (localP.vy || 0) + GRAVITY * dtSec);
+    localP.y += localP.vy * dtSec;
+    localP.onGround = false;
+    for (let i = 0; i < solids.length; i += 1) {
+      const s = solids[i];
+      if (rectsOverlap(localP, s)) {
+        if (localP.vy >= 0) {
+          localP.y = s.y - localP.h;
+          localP.vy = 0;
+          localP.onGround = true;
+        } else {
+          localP.y = s.y + s.h;
+          localP.vy = 0;
+        }
+      }
+    }
+    if (localP.y < 0) {
+      localP.y = 0;
+      if (localP.vy < 0) localP.vy = 0;
+    }
+    return localP;
   }
 }

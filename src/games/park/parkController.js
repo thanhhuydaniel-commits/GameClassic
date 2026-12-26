@@ -8,7 +8,7 @@ const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
 const FIXED_SIM_DT_MS = 1000 / 60; // 60Hz fixed-timestep Host simulation
 const MAX_SIM_FRAME_DT_MS = 100;
 const MAX_SIM_STEPS_PER_TICK = 4;
-const P2P_BROADCAST_INTERVAL_MS = 33; // ~30Hz P2P broadcast
+const P2P_BROADCAST_INTERVAL_MS = 22; // ~45Hz P2P broadcast
 
 /**
  * ParkController — Manages Bui Park Local (2p) & Online (2-6p Host-Authoritative P2P) flows.
@@ -496,8 +496,12 @@ export class ParkController {
     if (isHostOrLocal) {
       this.hostLastSimTime = performance.now();
       this.hostSimAccumulator = 0;
-      // Fixed-Timestep 60Hz decoupled from rAF so backgrounded host tab still simulates
-      this.hostSimTimerId = window.setInterval(() => this._hostSimTick(), 16);
+      // Background-tab fallback ONLY; when tab is visible, rAF drives simulation in lockstep (zero judder!)
+      this.hostSimTimerId = window.setInterval(() => {
+        if (document.visibilityState === 'hidden') {
+          this._hostSimTick();
+        }
+      }, 50);
     }
 
     this.lastRenderTime = performance.now();
@@ -513,6 +517,8 @@ export class ParkController {
         this.view.updateHud(renderState, { canSwitchLevel: false, isOnline: true });
         this._syncOverlayFromState(renderState);
       } else {
+        this._hostSimTick(now);
+        if (this.screen !== 'play') return;
         const state = this.model.getState();
         this.view.renderCanvas(state, now);
         this.view.updateHud(state, {
@@ -538,9 +544,8 @@ export class ParkController {
     }
   }
 
-  _hostSimTick() {
+  _hostSimTick(now = performance.now()) {
     if (this.screen !== 'play') return;
-    const now = performance.now();
     const elapsed = Math.min(MAX_SIM_FRAME_DT_MS, Math.max(0, now - this.hostLastSimTime));
     this.hostLastSimTime = now;
     this.hostSimAccumulator += elapsed;
@@ -585,8 +590,13 @@ export class ParkController {
 
   _pushSnapshotNow(forceFirebase = false) {
     this.lastSnapshotPushAt = performance.now();
-    const snapshot = this.model.exportSnapshot();
-    this.roomService.publishState(snapshot, { forceFirebase }).catch(() => {});
+    const p2pSnapshot = this.model.exportP2PSnapshot();
+    this.roomService
+      .publishState(p2pSnapshot, {
+        forceFirebase,
+        getFirebaseSnapshot: () => this.model.exportSnapshot(),
+      })
+      .catch(() => {});
   }
 
   _applyInputsToModel() {
@@ -685,7 +695,10 @@ export class ParkController {
 
     const dtSec = dtMs / 1000;
     const isP2P = this.roomService.getNetworkStatus?.().mode === 'p2p';
-    const alpha = 1 - Math.exp(-(isP2P ? 24 : 15) * dtSec);
+    const alpha = 1 - Math.exp(-(isP2P ? 26 : 16) * dtSec);
+    const myUid = this.roomService.myUid;
+    const myInp = this._readSingleOnlineInput();
+    const isMoving = myInp.left || myInp.right || myInp.jump;
     const prevPlayers = new Map((this.guestRenderState.players || []).map((p) => [p.id, p]));
     const prevBoxes = new Map((this.guestRenderState.boxes || []).map((b) => [b.id, b]));
     const prevElevators = new Map((this.guestRenderState.elevators || []).map((e) => [e.id, e]));
@@ -695,6 +708,34 @@ export class ParkController {
       players: (target.players || []).map((p) => {
         const old = prevPlayers.get(p.id);
         if (!old || Math.hypot(p.x - old.x, p.y - old.y) > 140) return { ...p };
+
+        // Client-side prediction for local Guest cat + gentle authoritative reconciliation
+        if (p.id === myUid && target.status === 'playing' && !p.enteredDoor) {
+          const pred = {
+            ...old,
+            w: p.w,
+            h: p.h,
+            enteredDoor: p.enteredDoor,
+          };
+          this.model.predictLocalPlayer(pred, myInp, dtMs);
+          const dxErr = p.x - pred.x;
+          const dyErr = p.y - pred.y;
+          const err = Math.hypot(dxErr, dyErr);
+          if (err > 85) {
+            // Major divergence (spring, stacking carry, reset): snap to authoritative Host
+            return { ...p };
+          }
+          const pullRate = isMoving ? (isP2P ? 9 : 6) : (isP2P ? 18 : 13);
+          const pull = 1 - Math.exp(-pullRate * dtSec);
+          pred.x += dxErr * pull;
+          pred.y += dyErr * pull;
+          if (!isMoving) {
+            pred.vy = p.vy;
+            pred.onGround = p.onGround;
+          }
+          return pred;
+        }
+
         return {
           ...p,
           x: old.x + (p.x - old.x) * alpha,
