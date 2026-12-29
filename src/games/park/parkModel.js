@@ -1,5 +1,4 @@
 import {
-  WORLD_W,
   WORLD_H,
   TOTAL_LEVELS,
   PLAYER_W,
@@ -89,6 +88,7 @@ export class ParkModel {
   }
 
   loadLevel(index = this.levelIndex) {
+    this._levelLoaded = true;
     this.levelIndex = clamp(Math.floor(index) || 0, 0, TOTAL_LEVELS - 1);
     const lvl = this.getCurrentLevel();
     this.status = 'playing';
@@ -838,26 +838,34 @@ export class ParkModel {
   }
 
   _buildCompactState() {
-    const compactPlayers = this.players.map((p) => ({
+    const compactPlayers = this.players.map((p, i) => ({
+      ...(i === 0 && { match: this.matchSeq || 1 }),
+      ack: p.ack || 0,
+      held: p.held || 0,
+      coyoteMs: p.coyoteMs,
+      jumpBufferMs: p.jumpBufferMs,
+      prevJump: p.prevJump,
+      // Last direction for predicting contact with a moving teammate.
+      move: Number(!!this._inputs.get(p.id)?.right) - Number(!!this._inputs.get(p.id)?.left),
       id: p.id,
       name: p.name,
       color: p.color,
-      x: Math.round(p.x * 10) / 10,
-      y: Math.round(p.y * 10) / 10,
+      x: p.x,
+      y: p.y,
       vx: Math.round(p.vx),
-      vy: Math.round(p.vy),
+      vy: p.vy,
       facing: p.facing,
       onGround: p.onGround,
       enteredDoor: p.enteredDoor,
     }));
 
     const dyn = {
-      boxes: this.boxes.map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.effectiveReq, b.pushers]),
+      boxes: this.boxes.map((b) => [b.id, b.x, b.y, b.effectiveReq, b.pushers, b.vy]),
       buttons: this.buttons.map((b) => [b.id, b.pressed ? 1 : 0, b.active ? 1 : 0]),
       gates: this.gates.map((g) => [g.id, g.open ? 1 : 0]),
       bridges: this.bridges.map((b) => [b.id, b.active ? 1 : 0]),
-      elevators: this.elevators.map((e) => [e.id, Math.round(e.x * 10) / 10, Math.round(e.y * 10) / 10, e.active ? 1 : 0]),
-      crumbles: this.crumbles.map((c) => [c.id, c.state, Math.round(c.timerMs)]),
+      elevators: this.elevators.map((e) => [e.id, e.x, e.y, e.active ? 1 : 0]),
+      crumbles: this.crumbles.map((c) => [c.id, c.state, c.timerMs]),
       spikes: this.spikes.map((s) => [s.id, s.active ? 1 : 0]),
       links: this.linkStates,
     };
@@ -909,7 +917,7 @@ export class ParkModel {
     if (!snapshot || typeof snapshot !== 'object') return this.getState();
 
     const nextIdx = clamp(Number(snapshot.levelIndex) || 0, 0, TOTAL_LEVELS - 1);
-    if (nextIdx !== this.levelIndex || this.gates.length !== getParkLevel(nextIdx).gates.length) {
+    if (!this._levelLoaded || nextIdx !== this.levelIndex) {
       this.loadLevel(nextIdx);
     }
 
@@ -941,11 +949,15 @@ export class ParkModel {
         ...p,
         w: PLAYER_W,
         h: PLAYER_H,
-        coyoteMs: 0,
-        jumpBufferMs: 0,
-        prevJump: false,
+        coyoteMs: p.coyoteMs || 0,
+        jumpBufferMs: p.jumpBufferMs || 0,
+        prevJump: Boolean(p.prevJump),
         standingOnId: null,
       }));
+      this._inputs.clear();
+      for (const p of this.players) {
+        this.setPlayerInput(p.id, { left: p.move < 0, right: p.move > 0, jump: p.prevJump });
+      }
     } catch {
       this.players = [];
     }
@@ -955,9 +967,9 @@ export class ParkModel {
         ? snapshot.dyn
         : JSON.parse(snapshot.dynJson || '{}');
       if (Array.isArray(dyn.boxes)) {
-        dyn.boxes.forEach(([id, x, y, eff, pushers]) => {
+        dyn.boxes.forEach(([id, x, y, eff, pushers, vy = 0]) => {
           const b = this.boxes.find((item) => item.id === id);
-          if (b) { b.x = x; b.y = y; b.effectiveReq = eff; b.pushers = pushers; }
+          if (b) { b.x = x; b.y = y; b.effectiveReq = eff; b.pushers = pushers; b.vy = vy; }
         });
       }
       if (Array.isArray(dyn.buttons)) {
@@ -1006,67 +1018,11 @@ export class ParkModel {
     return this.getState();
   }
 
-  /**
-   * Lightweight local client-side prediction for Online Guests.
-   * Advances a single local player copy against static solids, boxes, and other players
-   * so keyboard/touch movement & jumps respond with 0ms local latency.
-   */
-  predictLocalPlayer(localP, { left = false, right = false, jump = false } = {}, rawDtMs = 16) {
-    if (!localP || this.status !== 'playing' || localP.enteredDoor) return localP;
-    const dtMs = clamp(Number(rawDtMs) || 16, 1, 50);
-    const dtSec = dtMs / 1000;
-    const lvl = this.getCurrentLevel();
-    const solids = this._getStaticSolids(lvl);
-    for (let i = 0; i < this.boxes.length; i += 1) {
-      solids.push(this.boxes[i]);
-    }
-    for (let i = 0; i < this.players.length; i += 1) {
-      const other = this.players[i];
-      if (other.id !== localP.id && !other.enteredDoor) {
-        solids.push(other);
-      }
-    }
-
-    const moveDir = (right ? 1 : 0) - (left ? 1 : 0);
-    if (moveDir !== 0) localP.facing = moveDir;
-    localP.vx = moveDir * MOVE_SPEED;
-
-    if (jump && localP.onGround) {
-      localP.vy = JUMP_VEL;
-      localP.onGround = false;
-    }
-
-    // Horizontal move & collide
-    localP.x = clamp(localP.x + localP.vx * dtSec, 0, WORLD_W - localP.w);
-    for (let i = 0; i < solids.length; i += 1) {
-      const s = solids[i];
-      if (rectsOverlap(localP, s)) {
-        if (localP.vx > 0) localP.x = s.x - localP.w;
-        else if (localP.vx < 0) localP.x = s.x + s.w;
-      }
-    }
-
-    // Vertical gravity & collide
-    localP.vy = Math.min(MAX_FALL_SPEED, (localP.vy || 0) + GRAVITY * dtSec);
-    localP.y += localP.vy * dtSec;
-    localP.onGround = false;
-    for (let i = 0; i < solids.length; i += 1) {
-      const s = solids[i];
-      if (rectsOverlap(localP, s)) {
-        if (localP.vy >= 0) {
-          localP.y = s.y - localP.h;
-          localP.vy = 0;
-          localP.onGround = true;
-        } else {
-          localP.y = s.y + s.h;
-          localP.vy = 0;
-        }
-      }
-    }
-    if (localP.y < 0) {
-      localP.y = 0;
-      if (localP.vy < 0) localP.vy = 0;
-    }
-    return localP;
+  // Called on a private prediction copy only. Keep all contacts, moving
+  // platforms, jump edge detection and buffers on exactly the Host code path.
+  predictStep(uid, input, dtMs) {
+    if (this.status !== 'playing') return;
+    this.setPlayerInput(uid, input);
+    this.step(dtMs);
   }
 }

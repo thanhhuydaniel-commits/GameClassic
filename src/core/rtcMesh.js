@@ -44,7 +44,11 @@ const RELIABLE_CHANNEL_OPTIONS = {
   ordered: true,
 };
 const MAX_FAST_BUFFERED_BYTES = 65536;
-const MAX_HOST_RETRIES = 2;
+const MAX_RETRY_MS = 30000;
+
+function isOpen(peer) {
+  return peer?.state === 'open' && peer.channel?.readyState === 'open';
+}
 
 function createFirebaseSignalAdapter(db) {
   return {
@@ -89,6 +93,7 @@ export class RtcStarMesh {
     hostUid = null,
     onMessage = null,
     onStatusChange = null,
+    onPeerOpen = null,
     connectTimeoutMs = 7000,
     pingIntervalMs = 2000,
     PeerConnectionImpl = typeof globalThis !== 'undefined' ? globalThis.RTCPeerConnection : undefined,
@@ -100,6 +105,7 @@ export class RtcStarMesh {
     this.hostUid = hostUid;
     this.onMessage = onMessage;
     this.onStatusChange = onStatusChange;
+    this.onPeerOpen = onPeerOpen;
     this.connectTimeoutMs = connectTimeoutMs;
     this.pingIntervalMs = pingIntervalMs;
     this.PeerConnectionImpl = PeerConnectionImpl;
@@ -207,7 +213,7 @@ export class RtcStarMesh {
     // Listen for Guest answer matching this offer attempt
     const unsubAnswer = this.signal.onValue(`${peerPath}/answer`, async (answer) => {
       if (this.destroyed || this.peers.get(guestUid) !== peer || !answer?.sdp || peer.remoteDescSet) return;
-      if (typeof answer.ts === 'number' && answer.ts + 500 < peer.offerTs) return;
+      if (answer.ts !== peer.offerTs) return;
       try {
         await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
         peer.remoteDescSet = true;
@@ -238,23 +244,26 @@ export class RtcStarMesh {
         });
       })
       .catch(() => {
+        if (this.peers.get(guestUid) !== peer) return;
         peer.state = 'failed';
         this._emitStatus();
+        this._scheduleHostRetry(peer);
       });
   }
 
   _scheduleHostRetry(peer) {
     if (this.destroyed || !this.isHost) return;
-    if (peer.attempt >= MAX_HOST_RETRIES || peer.retryTimerId) return;
+    if (this.peers.get(peer.uid) !== peer || peer.retryTimerId) return;
     const guestUid = peer.uid;
     const nextAttempt = peer.attempt + 1;
     peer.retryTimerId = setTimeout(() => {
       if (this.destroyed || this.peers.get(guestUid) !== peer) return;
-      if (peer.channel?.readyState === 'open') return;
+      peer.retryTimerId = null;
+      if (isOpen(peer)) return;
       this._closePeer(guestUid, false);
       this._startHostPeer(guestUid, nextAttempt);
       this._emitStatus();
-    }, 1200 * nextAttempt);
+    }, Math.min(MAX_RETRY_MS, 1200 * 2 ** peer.attempt));
   }
 
   _startGuestPeer() {
@@ -283,6 +292,7 @@ export class RtcStarMesh {
 
     const bindGuestPc = (pc) => {
       peer.pc = pc;
+      peer.rttMs = peer.clockOffsetMs = null;
       peer.channel = null;
       peer.reliableChannel = null;
       peer.remoteDescSet = false;
@@ -323,7 +333,7 @@ export class RtcStarMesh {
       if (peer.lastOfferTs && incomingTs <= peer.lastOfferTs) return;
 
       // If Host issued a fresh retry offer, reset local PeerConnection cleanly
-      if (peer.remoteDescSet) {
+      if (peer.lastOfferTs) {
         try { peer.channel?.close(); } catch { /* ignore */ }
         try { peer.reliableChannel?.close(); } catch { /* ignore */ }
         try { peer.pc?.close(); } catch { /* ignore */ }
@@ -346,10 +356,11 @@ export class RtcStarMesh {
         if (!this.destroyed && peer.pc === activePc) {
           this.signal.set(`${peerPath}/answer`, {
             sdp: String(answer.sdp || '').slice(0, 8192),
-            ts: Date.now(),
+            ts: incomingTs, // echo the offer, independent of Guest wall clock
           });
         }
       } catch {
+        if (peer.pc !== activePc || this.destroyed) return;
         peer.state = 'failed';
         this._emitStatus();
       }
@@ -378,12 +389,15 @@ export class RtcStarMesh {
     }
 
     const onConnChange = () => {
-      if (this.destroyed || peer.pc !== pc) return;
+      if (this.destroyed || peer.pc !== pc || this.peers.get(peer.uid) !== peer) return;
       const st = pc.connectionState || pc.iceConnectionState;
       if (st === 'failed' || st === 'disconnected' || st === 'closed') {
         peer.state = 'failed';
         this._emitStatus();
-        if (st === 'failed') this._scheduleHostRetry(peer);
+        this._scheduleHostRetry(peer);
+      } else if ((st === 'connected' || st === 'completed') &&
+                 peer.channel?.readyState === 'open' && !isOpen(peer)) {
+        this._markOpen(peer);
       }
     };
 
@@ -391,39 +405,40 @@ export class RtcStarMesh {
     pc.oniceconnectionstatechange = onConnChange;
   }
 
+  _markOpen(peer) {
+    clearTimeout(peer.timeoutId);
+    clearTimeout(peer.retryTimerId);
+    peer.timeoutId = peer.retryTimerId = null;
+    peer.attempt = 0;
+    peer.state = 'open';
+    peer.lastPong = Date.now();
+    this.onPeerOpen?.(peer.uid);
+    this._emitStatus();
+    this._sendPingToPeer(peer);
+  }
+
   _wireDataChannel(peer, channel, isReliable = false) {
+    channel.binaryType = 'arraybuffer';
+    const current = () => !this.destroyed && this.peers.get(peer.uid) === peer &&
+      channel === (isReliable ? peer.reliableChannel : peer.channel);
     channel.onopen = () => {
-      if (this.destroyed) return;
-      if (!isReliable) {
-        if (peer.timeoutId) {
-          clearTimeout(peer.timeoutId);
-          peer.timeoutId = null;
-        }
-        peer.state = 'open';
-        this._emitStatus();
-        // Immediate initial ping to populate RTT quickly
-        this._sendPingToPeer(peer);
-      }
+      if (!current()) return;
+      if (!isReliable) this._markOpen(peer);
+      else if (isOpen(peer)) this.onPeerOpen?.(peer.uid);
     };
-
-    channel.onclose = () => {
-      if (this.destroyed) return;
-      if (!isReliable) {
-        peer.state = 'closed';
-        this._emitStatus();
-      }
-    };
-
-    channel.onerror = () => {
-      if (this.destroyed) return;
-      if (!isReliable) {
-        peer.state = 'failed';
-        this._emitStatus();
-      }
+    channel.onclose = channel.onerror = () => {
+      if (!current()) return;
+      peer.state = 'failed';
+      this._emitStatus();
+      this._scheduleHostRetry(peer);
     };
 
     channel.onmessage = (event) => {
-      if (this.destroyed || !event?.data) return;
+      if (!current() || !event?.data) return;
+      if (event.data instanceof ArrayBuffer) {
+        this.onMessage?.(peer.uid, event.data);
+        return;
+      }
       let msg = null;
       try {
         msg = JSON.parse(event.data);
@@ -434,11 +449,18 @@ export class RtcStarMesh {
 
       // Handle internal RTT ping/pong
       if (msg.__rtc === 'ping') {
-        this._rawSend(peer, { __rtc: 'pong', t: msg.t });
+        this._rawSend(peer, { __rtc: 'pong', t: msg.t, remoteTime: Date.now() });
         return;
       }
       if (msg.__rtc === 'pong' && typeof msg.t === 'number') {
-        const sample = Math.max(1, Math.min(999, Date.now() - msg.t));
+        const now = Date.now();
+        const sample = now - msg.t;
+        if (sample < 0 || sample > 2000) return;
+        peer.lastPong = now;
+        if (Number.isFinite(msg.remoteTime)) {
+          const offset = msg.remoteTime - (msg.t + now) / 2;
+          peer.clockOffsetMs = peer.clockOffsetMs == null ? offset : 0.8 * peer.clockOffsetMs + 0.2 * offset;
+        }
         peer.rttMs = peer.rttMs === null ? sample : Math.round(peer.rttMs * 0.65 + sample * 0.35);
         this._emitStatus();
         return;
@@ -485,25 +507,29 @@ export class RtcStarMesh {
   _sendPings() {
     if (this.destroyed) return;
     for (const [, peer] of this.peers) {
+      if (isOpen(peer) && Date.now() - peer.lastPong > 4 * this.pingIntervalMs) {
+        peer.state = 'failed';
+        this._emitStatus();
+        this._scheduleHostRetry(peer);
+      }
       this._sendPingToPeer(peer);
     }
   }
 
   _sendPingToPeer(peer) {
-    if (peer?.channel?.readyState === 'open') {
+    if (isOpen(peer)) {
       this._rawSend(peer, { __rtc: 'ping', t: Date.now() });
     }
   }
 
   _rawSend(peer, payload, { reliable = false } = {}) {
-    const ch = reliable && peer?.reliableChannel?.readyState === 'open'
-      ? peer.reliableChannel
-      : peer?.channel;
+    if (!isOpen(peer)) return false;
+    const ch = reliable ? peer.reliableChannel : peer.channel;
     if (!ch || ch.readyState !== 'open') return false;
     // Skip unreliable snapshot sends if the link buffer is backing up
     if (!reliable && ch.bufferedAmount > MAX_FAST_BUFFERED_BYTES) return false;
     try {
-      ch.send(JSON.stringify(payload));
+      ch.send(payload instanceof ArrayBuffer ? payload : JSON.stringify(payload));
       return true;
     } catch {
       return false;
@@ -533,9 +559,8 @@ export class RtcStarMesh {
     let encoded = null;
     let sentCount = 0;
     for (const [, peer] of this.peers) {
-      const ch = reliable && peer.reliableChannel?.readyState === 'open'
-        ? peer.reliableChannel
-        : peer.channel;
+      if (!isOpen(peer)) continue;
+      const ch = reliable ? peer.reliableChannel : peer.channel;
       if (ch && ch.readyState === 'open') {
         if (!reliable && ch.bufferedAmount > MAX_FAST_BUFFERED_BYTES) continue;
         if (encoded === null) {
@@ -559,13 +584,13 @@ export class RtcStarMesh {
 
   isPeerOpen(uid) {
     const peer = this.peers.get(uid);
-    return Boolean(peer?.channel && peer.channel.readyState === 'open');
+    return Boolean(isOpen(peer));
   }
 
   isP2PReady() {
     if (this.destroyed) return false;
     for (const [, peer] of this.peers) {
-      if (peer.channel && peer.channel.readyState === 'open') return true;
+      if (isOpen(peer)) return true;
     }
     return false;
   }
@@ -588,7 +613,7 @@ export class RtcStarMesh {
     let rttCount = 0;
 
     for (const [, peer] of this.peers) {
-      if (peer.channel && peer.channel.readyState === 'open') {
+      if (isOpen(peer)) {
         connectedPeers += 1;
         if (typeof peer.rttMs === 'number') {
           rttSum += peer.rttMs;
@@ -610,6 +635,7 @@ export class RtcStarMesh {
       mode,
       connectedPeers,
       totalPeers,
+      clockOffsetMs: this.isHost ? null : this.peers.values().next().value?.clockOffsetMs ?? null,
       rttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : null,
       allPeersP2P: totalPeers > 0 && connectedPeers === totalPeers,
     };

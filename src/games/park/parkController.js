@@ -1,3 +1,4 @@
+import { GuestSync, HostInputs, STEP_MS as FIXED_SIM_DT_MS } from '../../core/realtimeSync.js';
 import { PLAYER_COLORS } from './parkConstants.js';
 import { ParkModel } from './parkModel.js';
 import { ParkView } from './parkView.js';
@@ -5,10 +6,9 @@ import { ParkRoomService, normalizeRoomCode, sanitizePlayerName } from './parkRo
 import { sound } from '../../core/sound.js';
 
 const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
-const FIXED_SIM_DT_MS = 1000 / 60; // 60Hz fixed-timestep Host simulation
 const MAX_SIM_FRAME_DT_MS = 100;
 const MAX_SIM_STEPS_PER_TICK = 4;
-const P2P_BROADCAST_INTERVAL_MS = 22; // ~45Hz P2P broadcast
+const SNAPSHOT_TICKS = 2; // 30 Hz at 60 simulation steps/s
 
 /**
  * ParkController — Manages Bui Park Local (2p) & Online (2-6p Host-Authoritative P2P) flows.
@@ -39,15 +39,12 @@ export class ParkController {
 
     // Online state
     this.onlineRoomData = null;
-    this.remoteInputs = {};
+    this.hostInputs = null;
+    this.guest = null;
     this.lastAppliedResetSeq = new Map();
-    this.lastSnapshotPushAt = 0;
-    this.lastSentInputSig = '';
-    this.lastSentInputAt = 0;
+    this.lastSnapshotTick = -1;
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
-    this.lastAcceptedTickSeq = -1;
-    this.guestRenderState = null;
     this._prevOverlayStatus = null;
 
     this._loadSavedNickname();
@@ -135,6 +132,7 @@ export class ParkController {
       const nextIdx = Number(this.view.levelSelect.value) || 0;
       if (this.mode === 'local' || (this.mode === 'online' && this.roomService.isHost)) {
         sound.playUiTap();
+        this.model.tickSeq++; // order manual transitions between simulation steps
         this.model.loadLevel(nextIdx);
         if (this.mode === 'online' && this.roomService.isHost) {
           this._pushSnapshotNow(true);
@@ -168,6 +166,10 @@ export class ParkController {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.touchInput = { left: false, right: false, jump: false };
+      if (this.guest && this.screen === 'play') {
+        this.guest.advance(FIXED_SIM_DT_MS, { ...this.touchInput, resetSeq: this.localResetSeq },
+          frame => this.roomService.sendInput(frame));
+      }
     });
 
     // Mobile touch buttons
@@ -319,20 +321,20 @@ export class ParkController {
   }
 
   _subscribeActiveRoom(roomCode) {
-    this.remoteInputs = {};
+    this.hostInputs = null;
+    this.guest = null;
     this.lastAppliedResetSeq.clear();
-    this.lastAcceptedTickSeq = -1;
-    this.guestRenderState = null;
 
     this.roomService.subscribeRoom(roomCode, {
       onRoomUpdate: (roomData) => this._onOnlineRoomUpdate(roomData),
-      onInputsUpdate: (inputs) => {
-        this.remoteInputs = inputs || {};
+      onInput: (uid, input) => {
+        if (this.onlineRoomData?.players?.[uid]) this.hostInputs?.receive(uid, input);
       },
       onStateUpdate: (snapshot) => this._onGuestSnapshot(snapshot),
       onRoomDeleted: () => {
         this.onToast('Phòng đã đóng.');
         this.leaveOnlineRoom(true);
+        this.openSetupScreen();
       },
       onNetworkStatusChange: (status) => {
         if (this.screen === 'play' && this.mode === 'online') {
@@ -372,13 +374,16 @@ export class ParkController {
       const matchSeq = Number(roomData.matchSeq) || 1;
       if (this.screen !== 'play' || matchSeq !== this.lastOnlineMatchSeq) {
         this.lastOnlineMatchSeq = matchSeq;
+        this.lastSnapshotTick = -1;
+        this.hostInputs = this.roomService.isHost ? new HostInputs(matchSeq) : null;
+        this.guest = this.roomService.isHost ? null : new GuestSync(this.model, this.roomService.myUid, matchSeq);
         this.rematchTriggered = false;
-        this.lastAcceptedTickSeq = -1;
-        this.guestRenderState = null;
+        this.localResetSeq = 0;
+        this.lastAppliedResetSeq.clear();
         this._prevOverlayStatus = null;
 
         if (!isHost && roomData.state) {
-          this.model.applySnapshot(roomData.state);
+          this._onGuestSnapshot(roomData.state);
         }
 
         this.screen = 'play';
@@ -436,6 +441,7 @@ export class ParkController {
     }
 
     this.model.initMatch({ players, startLevel: this.startLevel });
+    this.model.matchSeq = 1;
     const initialSnapshot = this.model.exportSnapshot();
     try {
       await this.roomService.startMatch({ initialSnapshot });
@@ -450,6 +456,7 @@ export class ParkController {
       .map(([uid, p]) => ({ id: uid, name: p.name, color: p.color }));
 
     this.model.initMatch({ players, startLevel: 0 });
+    this.model.matchSeq = nextMatchSeq;
     const initialSnapshot = this.model.exportSnapshot();
     try {
       await this.roomService.startRematch({
@@ -479,7 +486,8 @@ export class ParkController {
     const hadRoom = Boolean(this.roomService.activeRoomCode);
     this.roomService.leaveRoom().catch(() => {});
     this.onlineRoomData = null;
-    this.remoteInputs = {};
+    this.hostInputs = null;
+    this.guest = null;
     this.lastAppliedResetSeq.clear();
     this.view.renderWaitingRoom({ roomCode: null, roomData: null });
     this._syncSetupUI();
@@ -511,8 +519,13 @@ export class ParkController {
       this.lastRenderTime = now;
 
       if (this.mode === 'online' && !this.roomService.isHost) {
-        this._sendGuestInputIfChanged();
-        const renderState = this._stepGuestInterpolation(dtMs);
+        const input = { ...this._readSingleOnlineInput(), resetSeq: this.localResetSeq };
+        if (!this.guest.predicted) {
+          this.rafId = window.requestAnimationFrame(renderFrame);
+          return;
+        }
+        this.guest.advance(dtMs, input, frame => this.roomService.sendInput(frame));
+        const renderState = this.guest.render(dtMs, this.roomService.getNetworkStatus());
         this.view.renderCanvas(renderState, now);
         this.view.updateHud(renderState, { canSwitchLevel: false, isOnline: true });
         this._syncOverlayFromState(renderState);
@@ -550,11 +563,10 @@ export class ParkController {
     this.hostLastSimTime = now;
     this.hostSimAccumulator += elapsed;
 
-    this._applyInputsToModel();
-
     let steps = 0;
     let importantEvent = false;
     while (this.hostSimAccumulator >= FIXED_SIM_DT_MS && steps < MAX_SIM_STEPS_PER_TICK) {
+      this._applyInputsToModel();
       const { events } = this.model.step(FIXED_SIM_DT_MS) || { events: [] };
       if (events?.length) {
         this._playEventsAudio(events);
@@ -575,9 +587,9 @@ export class ParkController {
       steps += 1;
     }
 
-    const state = this.model.getState();
+    const state = this.model;
     if (this.mode === 'online' && this.roomService.isHost) {
-      const due = now - this.lastSnapshotPushAt >= P2P_BROADCAST_INTERVAL_MS;
+      const due = this.model.tickSeq - this.lastSnapshotTick >= SNAPSHOT_TICKS;
       if (importantEvent || due) {
         this._pushSnapshotNow(importantEvent || state.status === 'finished');
       }
@@ -589,7 +601,7 @@ export class ParkController {
   }
 
   _pushSnapshotNow(forceFirebase = false) {
-    this.lastSnapshotPushAt = performance.now();
+    this.lastSnapshotTick = this.model.tickSeq;
     const p2pSnapshot = this.model.exportP2PSnapshot();
     this.roomService
       .publishState(p2pSnapshot, {
@@ -617,8 +629,10 @@ export class ParkController {
     const myUid = this.roomService.myUid;
     this.model.setPlayerInput(myUid, this._readSingleOnlineInput());
 
-    for (const [uid, inp] of Object.entries(this.remoteInputs || {})) {
-      if (uid === myUid || !inp) continue;
+    for (const player of this.model.players) {
+      const uid = player.id;
+      if (uid === myUid) continue;
+      const inp = this.hostInputs.consume(player);
       this.model.setPlayerInput(uid, {
         left: Boolean(inp.left),
         right: Boolean(inp.right),
@@ -645,33 +659,11 @@ export class ParkController {
     };
   }
 
-  _sendGuestInputIfChanged() {
-    const inp = this._readSingleOnlineInput();
-    const sig = `${inp.left ? 1 : 0}${inp.right ? 1 : 0}${inp.jump ? 1 : 0}:${this.localResetSeq}`;
-    const now = performance.now();
-    const active = inp.left || inp.right || inp.jump;
-    if (sig === this.lastSentInputSig && (!active || now - this.lastSentInputAt < 180)) return;
-    this.lastSentInputSig = sig;
-    this.lastSentInputAt = now;
-    this.roomService
-      .sendInput({
-        left: inp.left,
-        right: inp.right,
-        jump: inp.jump,
-        resetSeq: this.localResetSeq,
-      })
-      .catch(() => {});
-  }
-
   _onGuestSnapshot(snapshot) {
-    if (!snapshot || this.roomService.isHost) return;
-    const seq = Number(snapshot.tickSeq);
-    if (Number.isFinite(seq) && seq <= this.lastAcceptedTickSeq) return;
-    if (Number.isFinite(seq)) this.lastAcceptedTickSeq = seq;
-
+    if (!this.guest) return;
     const prevState = this.model.getState();
-    this.model.applySnapshot(snapshot);
-    const nextState = this.model.getState();
+    const nextState = this.guest.accept(snapshot, this.roomService.getNetworkStatus());
+    if (!nextState) return;
 
     // Subtle guest audio cues on major state transitions
     if (prevState && nextState) {
@@ -684,86 +676,6 @@ export class ParkController {
     if (nextState.status === 'finished') {
       this._handleMatchFinished();
     }
-  }
-
-  _stepGuestInterpolation(dtMs) {
-    const target = this.model.getState();
-    if (!this.guestRenderState || this.guestRenderState.levelIndex !== target.levelIndex) {
-      this.guestRenderState = structuredClone(target);
-      return this.guestRenderState;
-    }
-
-    const dtSec = dtMs / 1000;
-    const isP2P = this.roomService.getNetworkStatus?.().mode === 'p2p';
-    const alpha = 1 - Math.exp(-(isP2P ? 26 : 16) * dtSec);
-    const myUid = this.roomService.myUid;
-    const myInp = this._readSingleOnlineInput();
-    const isMoving = myInp.left || myInp.right || myInp.jump;
-    const prevPlayers = new Map((this.guestRenderState.players || []).map((p) => [p.id, p]));
-    const prevBoxes = new Map((this.guestRenderState.boxes || []).map((b) => [b.id, b]));
-    const prevElevators = new Map((this.guestRenderState.elevators || []).map((e) => [e.id, e]));
-
-    const nextRender = {
-      ...target,
-      players: (target.players || []).map((p) => {
-        const old = prevPlayers.get(p.id);
-        if (!old || Math.hypot(p.x - old.x, p.y - old.y) > 140) return { ...p };
-
-        // Client-side prediction for local Guest cat + gentle authoritative reconciliation
-        if (p.id === myUid && target.status === 'playing' && !p.enteredDoor) {
-          const pred = {
-            ...old,
-            w: p.w,
-            h: p.h,
-            enteredDoor: p.enteredDoor,
-          };
-          this.model.predictLocalPlayer(pred, myInp, dtMs);
-          const dxErr = p.x - pred.x;
-          const dyErr = p.y - pred.y;
-          const err = Math.hypot(dxErr, dyErr);
-          if (err > 85) {
-            // Major divergence (spring, stacking carry, reset): snap to authoritative Host
-            return { ...p };
-          }
-          const pullRate = isMoving ? (isP2P ? 9 : 6) : (isP2P ? 18 : 13);
-          const pull = 1 - Math.exp(-pullRate * dtSec);
-          pred.x += dxErr * pull;
-          pred.y += dyErr * pull;
-          if (!isMoving) {
-            pred.vy = p.vy;
-            pred.onGround = p.onGround;
-          }
-          return pred;
-        }
-
-        return {
-          ...p,
-          x: old.x + (p.x - old.x) * alpha,
-          y: old.y + (p.y - old.y) * alpha,
-        };
-      }),
-      boxes: (target.boxes || []).map((b) => {
-        const old = prevBoxes.get(b.id);
-        if (!old || Math.hypot(b.x - old.x, b.y - old.y) > 140) return { ...b };
-        return {
-          ...b,
-          x: old.x + (b.x - old.x) * alpha,
-          y: old.y + (b.y - old.y) * alpha,
-        };
-      }),
-      elevators: (target.elevators || []).map((el) => {
-        const old = prevElevators.get(el.id);
-        if (!old) return { ...el };
-        return {
-          ...el,
-          x: old.x + (el.x - old.x) * alpha,
-          y: old.y + (el.y - old.y) * alpha,
-        };
-      }),
-    };
-
-    this.guestRenderState = nextRender;
-    return nextRender;
   }
 
   _syncOverlayFromState(state) {
@@ -834,11 +746,12 @@ export class ParkController {
   _triggerReset() {
     if (this.screen !== 'play') return;
     if (this.mode === 'local' || this.roomService.isHost) {
-      this.model.requestReset();
-      if (this.mode === 'online') this._pushSnapshotNow(true);
+      if (this.model.requestReset() && this.mode === 'online') {
+        this.model.tickSeq++;
+        this._pushSnapshotNow(true);
+      }
     } else {
       this.localResetSeq += 1;
-      this._sendGuestInputIfChanged();
     }
   }
 

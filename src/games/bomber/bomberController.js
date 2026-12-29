@@ -1,4 +1,5 @@
-import { BOMB_SLIDE_SPEED, BOT_FUN_NAMES, MAP_THEMES, PLAYER_COLORS, POWERUP_META, TILE_TYPES } from './bomberConstants.js';
+import { GuestSync, HostInputs, STEP_MS as FIXED_SIM_DT_MS } from '../../core/realtimeSync.js';
+import { BOT_FUN_NAMES, MAP_THEMES, PLAYER_COLORS, POWERUP_META, TILE_TYPES } from './bomberConstants.js';
 import { BomberModel } from './bomberModel.js';
 import { chooseBomberInput, resetBomberAiMemory } from './bomberAi.js';
 import { BomberView } from './bomberView.js';
@@ -6,10 +7,9 @@ import { BomberRoomService, normalizeRoomCode, sanitizePlayerName } from './bomb
 import { sound } from '../../core/sound.js';
 
 const NICKNAME_STORAGE_KEY = 'gameclassic_nickname';
-const FIXED_SIM_DT_MS = 1000 / 60; // 60Hz deterministic fixed timestep for Host simulation
 const MAX_SIM_FRAME_DT_MS = 100; // Clamp against spiral-of-death on background tab resume
 const MAX_SIM_STEPS_PER_TICK = 4;
-const P2P_BROADCAST_INTERVAL_MS = 22; // ~45Hz P2P state broadcast
+const SNAPSHOT_TICKS = 2; // 30 Hz at 60 simulation steps/s
 
 const KEY_TO_DIR = {
   ArrowUp: 'up',
@@ -55,20 +55,14 @@ export class BomberController {
 
     // Online sync state
     this.onlineRoomData = null;
-    this.remoteInputs = {};
+    this.hostInputs = null;
+    this.guest = null;
     this.lastAppliedBombSeq = new Map();
-    this.lastSnapshotPushAt = 0;
-    this.lastSentInputSig = '';
+    this.lastSnapshotTick = -1;
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this._prevGuestSnapshotMeta = null;
     this._prevCountdownDigit = 0;
-    this.lastAcceptedTickSeq = -1;
-    this._guestIdleMs = 0;
-    this.guestTargetPlayers = new Map();
-    this.guestRenderPlayers = new Map();
-    this.guestTargetBombs = new Map();
-    this.guestRenderBombs = new Map();
 
     this._loadSavedNickname();
     this._bindEvents();
@@ -204,6 +198,10 @@ export class BomberController {
     window.addEventListener('blur', () => {
       this.pressedDirs = [];
       this.touchDir = null;
+      if (this.guest && this.screen === 'play') {
+        this.guest.advance(FIXED_SIM_DT_MS, { ...this._getCurrentDirectionVector(), bombSeq: this.localBombSeq },
+          frame => this.roomService.sendInput(frame));
+      }
     });
 
     // Mobile Touch D-Pad + Place Bomb
@@ -515,8 +513,10 @@ export class BomberController {
         });
       }
 
-      Object.entries(this.remoteInputs || {}).forEach(([uid, inp]) => {
-        if (uid === myUid || !inp) return;
+      this.model.players.forEach((player) => {
+        const uid = player.id;
+        if (uid === myUid) return;
+        const inp = this.hostInputs.consume(player);
         const prevSeq = this.lastAppliedBombSeq.get(uid) || 0;
         const curSeq = Number(inp.bombSeq) || 0;
         // During countdown / intermission, absorb any stale bombSeq from prior rounds without placing a bomb!
@@ -530,6 +530,7 @@ export class BomberController {
         this.model.setPlayerInput(uid, {
           dx: Number(inp.dx) || 0,
           dy: Number(inp.dy) || 0,
+          preferAxis: inp.preferAxis,
           placeBomb: shouldBomb,
         });
       });
@@ -541,16 +542,15 @@ export class BomberController {
         hasImportantEvent = true;
       }
 
-      if (this.model.getState().status === 'finished') {
+      if (this.model.status === 'finished') {
         break;
       }
     }
 
-    const state = this.model.getState();
+    const state = this.model;
 
-    // Broadcast at 45Hz via compact P2P DataChannel (and non-blocking Firebase fallback when needed)
-    if (hasImportantEvent || nowMs - this.lastSnapshotPushAt >= P2P_BROADCAST_INTERVAL_MS) {
-      this.lastSnapshotPushAt = nowMs;
+    if (hasImportantEvent || this.model.tickSeq - this.lastSnapshotTick >= SNAPSHOT_TICKS) {
+      this.lastSnapshotTick = this.model.tickSeq;
       this.roomService.publishState(this.model.exportP2PSnapshot(), {
         forceFirebase: hasImportantEvent,
         getFirebaseSnapshot: () => this.model.exportSnapshot(),
@@ -624,196 +624,22 @@ export class BomberController {
       const dir = this._getCurrentDirectionVector();
       this.pendingPlaceBomb = false;
 
-      // Resolve diagonal 2-key input into a clean non-oscillating cardinal vector for Host
-      const resolvedDir =
-        myUid && dir.dx !== 0 && dir.dy !== 0
-          ? this.model.resolveCardinalInput(myUid, dir)
-          : { dx: dir.dx, dy: dir.dy };
-
-      // Online Guest: immediately push any input change (P2P DataChannel <5ms, or non-blocking Firebase fallback)
-      const sig = `${resolvedDir.dx},${resolvedDir.dy},${this.localBombSeq}`;
-      if (sig !== this.lastSentInputSig) {
-        this.lastSentInputSig = sig;
-        this.roomService.sendInput({
-          dx: resolvedDir.dx,
-          dy: resolvedDir.dy,
-          bombSeq: this.localBombSeq,
-        });
-      }
-
-      const rawState = this.model.getState();
-      const renderState = this._stepGuestInterpolation(rawState, myUid, dir, dtMs);
-      this._renderPlayState(renderState, myUid, nowMs);
-
-      if (rawState.status === 'finished') {
-        this._showResultScreen();
-      }
+      if (!this.guest.predicted) return;
+      this.guest.advance(dtMs, { ...dir, bombSeq: this.localBombSeq },
+        frame => this.roomService.sendInput(frame));
+      const state = this.guest.render(dtMs, this.roomService.getNetworkStatus());
+      this._renderPlayState(state, myUid, nowMs);
+      if (state.status === 'finished') this._showResultScreen();
     }
   }
 
-  _resetGuestInterpolation() {
-    this._guestIdleMs = 0;
-    this.guestTargetPlayers.clear();
-    this.guestRenderPlayers.clear();
-    this.guestTargetBombs.clear();
-    this.guestRenderBombs.clear();
-  }
-
-  _syncGuestTargetsFromState(nextState, myUid, isRoundChanged) {
-    if (isRoundChanged) {
-      this._resetGuestInterpolation();
-    }
-
-    const activePlayerIds = new Set();
-    (nextState.players || []).forEach((p) => {
-      activePlayerIds.add(p.id);
-      const prevTarget = this.guestTargetPlayers.get(p.id);
-      this.guestTargetPlayers.set(p.id, { x: p.x, y: p.y, dir: p.dir, alive: p.alive });
-
-      const curRender = this.guestRenderPlayers.get(p.id);
-      const respawned = prevTarget && !prevTarget.alive && p.alive;
-      if (!curRender || respawned || !p.alive) {
-        this.guestRenderPlayers.set(p.id, { x: p.x, y: p.y, dir: p.dir });
-      } else {
-        const dist = Math.hypot(curRender.x - p.x, curRender.y - p.y);
-        const snapThreshold = p.id === myUid ? 1.85 : 2.2;
-        if (dist > snapThreshold) {
-          curRender.x = p.x;
-          curRender.y = p.y;
-          curRender.dir = p.dir;
-        }
-      }
-    });
-    for (const id of this.guestRenderPlayers.keys()) {
-      if (!activePlayerIds.has(id)) {
-        this.guestRenderPlayers.delete(id);
-        this.guestTargetPlayers.delete(id);
-      }
-    }
-
-    const activeBombIds = new Set();
-    (nextState.bombs || []).forEach((b) => {
-      activeBombIds.add(b.id);
-      this.guestTargetBombs.set(b.id, { x: b.x, y: b.y, vx: b.vx || 0, vy: b.vy || 0 });
-      const curBomb = this.guestRenderBombs.get(b.id);
-      if (!curBomb || Math.hypot(curBomb.x - b.x, curBomb.y - b.y) > 2.2) {
-        this.guestRenderBombs.set(b.id, { x: b.x, y: b.y });
-      }
-    });
-    for (const id of this.guestRenderBombs.keys()) {
-      if (!activeBombIds.has(id)) {
-        this.guestRenderBombs.delete(id);
-        this.guestTargetBombs.delete(id);
-      }
-    }
-  }
-
-  _stepGuestInterpolation(rawState, myUid, dir, dtMs) {
-    const dtSec = dtMs / 1000;
-    const isP2P = this.roomService.getNetworkStatus?.().mode === 'p2p';
-    const otherBlend = 1 - Math.exp(-(isP2P ? 18 : 12) * dtSec);
-    const bombBlend = 1 - Math.exp(-(isP2P ? 22 : 16) * dtSec);
-    const idleSettleDelayMs = isP2P ? 110 : 260;
-    const isMoving = dir.dx !== 0 || dir.dy !== 0;
-
-    if (isMoving) {
-      this._guestIdleMs = 0;
-    } else {
-      this._guestIdleMs = Math.min(2000, (this._guestIdleMs || 0) + dtMs);
-    }
-
-    // 1. Local prediction + latency-aware reconciliation for the Guest's own character.
-    // Never yank backward along the active movement axis due to normal Firebase RTT (~100-250ms).
-    const myModelPlayer = this.model.players?.find((p) => p.id === myUid);
-    if (myModelPlayer && myModelPlayer.alive && rawState.status === 'playing') {
-      let cur = this.guestRenderPlayers.get(myUid);
-      if (!cur) {
-        cur = { x: myModelPlayer.x, y: myModelPlayer.y, dir: myModelPlayer.dir };
-        this.guestRenderPlayers.set(myUid, cur);
-      }
-
-      myModelPlayer.x = cur.x;
-      myModelPlayer.y = cur.y;
-      myModelPlayer.dir = cur.dir;
-      const predicted = this.model.predictPlayerMove(myUid, dir, dtMs);
-      if (predicted) {
-        cur.x = predicted.x;
-        cur.y = predicted.y;
-        cur.dir = predicted.dir;
-      }
-
-      const hostTarget = this.guestTargetPlayers.get(myUid);
-      if (hostTarget) {
-        const dxErr = hostTarget.x - cur.x;
-        const dyErr = hostTarget.y - cur.y;
-        const err = Math.hypot(dxErr, dyErr);
-
-        if (err > 1.85) {
-          // Real desync / teleport / hard block: snap to authoritative Host
-          cur.x = hostTarget.x;
-          cur.y = hostTarget.y;
-          cur.dir = hostTarget.dir;
-        } else if (isMoving) {
-          // While actively moving, only softly correct perpendicular lane drift so the
-          // stale Host snapshot never sawtooth-pulls the Guest backward along their path.
-          const latK = 1 - Math.exp(-4 * dtSec);
-          if (dir.dx !== 0 && Math.abs(dyErr) > 0.12) {
-            cur.y += dyErr * latK;
-          } else if (dir.dy !== 0 && Math.abs(dxErr) > 0.12) {
-            cur.x += dxErr * latK;
-          }
-        } else if (this._guestIdleMs >= idleSettleDelayMs && err > 0.06) {
-          // After stopping long enough for the Firebase round-trip echo to catch up,
-          // gently settle any tiny remaining drift toward the Host position.
-          const settleK = 1 - Math.exp(-8 * dtSec);
-          cur.x += dxErr * settleK;
-          cur.y += dyErr * settleK;
-        }
-      }
-    }
-
-    // 2. Smooth 60fps interpolation for all other players
-    const smoothPlayers = (rawState.players || []).map((p) => {
-      if (p.id === myUid) {
-        const cur = this.guestRenderPlayers.get(myUid);
-        return cur ? { ...p, x: cur.x, y: cur.y, dir: cur.dir } : p;
-      }
-      const target = this.guestTargetPlayers.get(p.id) || p;
-      let cur = this.guestRenderPlayers.get(p.id);
-      if (!cur) {
-        cur = { x: target.x, y: target.y, dir: target.dir };
-        this.guestRenderPlayers.set(p.id, cur);
-      } else {
-        cur.x += (target.x - cur.x) * otherBlend;
-        cur.y += (target.y - cur.y) * otherBlend;
-        cur.dir = target.dir;
-      }
-      return { ...p, x: cur.x, y: cur.y, dir: cur.dir };
-    });
-
-    // 3. Smooth 60fps interpolation for sliding bombs
-    const smoothBombs = (rawState.bombs || []).map((b) => {
-      const target = this.guestTargetBombs.get(b.id) || b;
-      let cur = this.guestRenderBombs.get(b.id);
-      if (!cur) {
-        cur = { x: target.x, y: target.y };
-        this.guestRenderBombs.set(b.id, cur);
-      } else {
-        if (target.vx || target.vy) {
-          cur.x += target.vx * BOMB_SLIDE_SPEED * dtSec;
-          cur.y += target.vy * BOMB_SLIDE_SPEED * dtSec;
-        }
-        cur.x += (target.x - cur.x) * bombBlend;
-        cur.y += (target.y - cur.y) * bombBlend;
-      }
-      return { ...b, x: cur.x, y: cur.y };
-    });
-
-    return {
-      ...rawState,
-      players: smoothPlayers,
-      bombs: smoothBombs,
-    };
+  _onGuestSnapshot(snapshot) {
+    if (!this.guest) return;
+    const state = this.guest.accept(snapshot, this.roomService.getNetworkStatus());
+    if (!state) return;
+    this._emitGuestVisualDiffs(this._prevGuestSnapshotMeta, state);
+    this._prevGuestSnapshotMeta = state;
+    if (state.status === 'finished' && this.screen === 'play') this._showResultScreen();
   }
 
   _formatDeathFeed(victimName, deathReason, killedByName) {
@@ -1093,16 +919,14 @@ export class BomberController {
 
   _enterOnlineRoom(roomCode) {
     this.onlineRoomData = null;
-    this.remoteInputs = {};
+    this.hostInputs = null;
+    this.guest = null;
     this.lastAppliedBombSeq.clear();
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this.localBombSeq = 0;
-    this.lastSentInputSig = '';
     this._prevGuestSnapshotMeta = null;
     this._prevCountdownDigit = 0;
-    this.lastAcceptedTickSeq = -1;
-    this._resetGuestInterpolation();
 
     const url = new URL(window.location.href);
     url.searchParams.set('game', 'bomber');
@@ -1113,42 +937,10 @@ export class BomberController {
 
     this.roomService.subscribeRoom(roomCode, {
       onRoomUpdate: (data) => this._handleOnlineRoomUpdate(data),
-      onInputsUpdate: (inputs) => {
-        this.remoteInputs = inputs || {};
+      onInput: (uid, input) => {
+        if (this.onlineRoomData?.players?.[uid]) this.hostInputs?.receive(uid, input);
       },
-      onStateUpdate: (snapshot) => {
-        if (!snapshot || this.roomService.isHost) return;
-        const prevState = this._prevGuestSnapshotMeta;
-        const isPhaseOrRoundJump =
-          !prevState ||
-          prevState.currentSet !== snapshot.currentSet ||
-          prevState.status !== snapshot.status;
-
-        // Guard against out-of-order unreliable P2P packets (anti-rubber-band)
-        if (!isPhaseOrRoundJump && typeof snapshot.tickSeq === 'number') {
-          if (snapshot.tickSeq <= this.lastAcceptedTickSeq) return;
-        }
-        if (typeof snapshot.tickSeq === 'number') {
-          this.lastAcceptedTickSeq = snapshot.tickSeq;
-        }
-
-        this.model.applySnapshot(snapshot);
-        const nextState = this.model.getState();
-        const isRoundChanged = Boolean(!prevState || prevState.currentSet !== nextState.currentSet);
-        this._syncGuestTargetsFromState(nextState, this.roomService.myUid, isRoundChanged);
-        this._emitGuestVisualDiffs(prevState, nextState);
-        this._prevGuestSnapshotMeta = {
-          currentSet: nextState.currentSet,
-          status: nextState.status,
-          mapId: nextState.mapId,
-          grid: nextState.grid.map((row) => [...row]),
-          explosions: [...(nextState.explosions || [])],
-          players: (nextState.players || []).map((p) => ({ ...p })),
-        };
-        if (snapshot.status === 'finished' && this.screen === 'play') {
-          this._showResultScreen();
-        }
-      },
+      onStateUpdate: (snapshot) => this._onGuestSnapshot(snapshot),
       onNetworkStatusChange: (status) => {
         this.view.updateNetworkBadge(status, this.mode === 'online');
       },
@@ -1188,19 +980,18 @@ export class BomberController {
       const matchSeq = Number(data.matchSeq || 1);
       if (matchSeq !== this.lastOnlineMatchSeq || this.screen !== 'play') {
         this.lastOnlineMatchSeq = matchSeq;
+        this.lastSnapshotTick = -1;
+        this.hostInputs = this.roomService.isHost ? new HostInputs(matchSeq) : null;
+        this.guest = this.roomService.isHost ? null : new GuestSync(this.model, this.roomService.myUid, matchSeq);
         this.rematchTriggered = false;
         this.lastAppliedBombSeq.clear();
         this.localBombSeq = 0;
         this.pendingPlaceBomb = false;
-        this.lastSentInputSig = '';
         this._prevCountdownDigit = 0;
         this._prevGuestSnapshotMeta = null;
-        this.lastAcceptedTickSeq = -1;
-        this._resetGuestInterpolation();
         this.view.clearEffects();
         if (data.state && !this.roomService.isHost) {
-          this.model.applySnapshot(data.state);
-          this._syncGuestTargetsFromState(this.model.getState(), this.roomService.myUid, true);
+          this._onGuestSnapshot(data.state);
         }
         this.screen = 'play';
         this.view.showScreen('play');
@@ -1213,7 +1004,7 @@ export class BomberController {
 
     if (status === 'finished') {
       if (data.state && !this.roomService.isHost) {
-        this.model.applySnapshot(data.state);
+        this._onGuestSnapshot(data.state);
       }
       if (this.screen !== 'result') {
         this._showResultScreen();
@@ -1283,6 +1074,7 @@ export class BomberController {
       mapMode: cfg.mapMode || 'random',
     });
     this.lastAppliedBombSeq.clear();
+    this.model.matchSeq = nextMatchSeq;
     const initialSnapshot = this.model.exportSnapshot();
 
     try {
@@ -1321,14 +1113,13 @@ export class BomberController {
     await this.roomService.leaveRoom();
 
     this.onlineRoomData = null;
-    this.remoteInputs = {};
+    this.hostInputs = null;
+    this.guest = null;
     this.lastAppliedBombSeq.clear();
     this.lastOnlineMatchSeq = 0;
     this.rematchTriggered = false;
     this._prevGuestSnapshotMeta = null;
     this._prevCountdownDigit = 0;
-    this.lastAcceptedTickSeq = -1;
-    this._resetGuestInterpolation();
     this.view.updateNetworkBadge(null, false);
 
     const url = new URL(window.location.href);

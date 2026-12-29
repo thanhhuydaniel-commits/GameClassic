@@ -10,15 +10,13 @@ import {
 } from 'firebase/database';
 import { ensureAnonymousUser, getFirebaseServices, isFirebaseConfigured } from '../../core/firebase.js';
 import { normalizeRoomCode, sanitizePlayerName } from '../../core/roomService.js';
-import { RtcStarMesh } from '../../core/rtcMesh.js';
+import { RealtimeRoom } from '../../core/realtimeRoom.js';
 import { MIN_PLAYERS, MAX_PLAYERS, TOTAL_LEVELS, PLAYER_COLORS } from './parkConstants.js';
 
 export { normalizeRoomCode, sanitizePlayerName };
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOT_PATH = 'parkRooms';
-const FB_STATE_THROTTLE_MS = 65;
-const FB_INPUT_THROTTLE_MS = 35;
 
 function generateRoomCode() {
   let code = '';
@@ -40,17 +38,7 @@ export class ParkRoomService {
     this.myColor = null;
     this.unsubscribers = [];
     this.disconnectRefs = [];
-    this.rtcMesh = null;
-
-    this._onInputsUpdate = null;
-    this._onStateUpdate = null;
-    this._onNetworkStatusChange = null;
-    this._latestInputs = {};
-    this._lastFbStateAt = 0;
-    this._lastFbStatus = '';
-    this._lastFbLevel = -1;
-    this._lastFbInputAt = 0;
-    this._lastInputKey = '';
+    this.transport = null;
   }
 
   isAvailable() {
@@ -64,46 +52,9 @@ export class ParkRoomService {
   }
 
   getNetworkStatus() {
-    if (!this.rtcMesh) {
-      return { mode: 'firebase', connectedPeers: 0, totalPeers: 0, rttMs: null, allPeersP2P: false };
-    }
-    return this.rtcMesh.getStatus();
-  }
-
-  _initRtcMesh(roomCode) {
-    if (this.rtcMesh || !this.myUid || !roomCode) return;
-    const db = this._requireDb();
-    this.rtcMesh = new RtcStarMesh({
-      db,
-      rtcBasePath: `${ROOT_PATH}/${roomCode}/rtc`,
-      myUid: this.myUid,
-      isHost: this.isHost,
-      hostUid: this.hostUid,
-      onMessage: (fromUid, msg) => this._handleRtcMessage(fromUid, msg),
-      onStatusChange: (status) => {
-        if (this._onNetworkStatusChange) this._onNetworkStatusChange(status);
-      },
-    });
-    this.rtcMesh.start();
-  }
-
-  _handleRtcMessage(fromUid, msg) {
-    if (!msg || typeof msg !== 'object') return;
-    if (this.isHost && msg.t === 'input') {
-      const prev = this._latestInputs[fromUid];
-      this._latestInputs[fromUid] = {
-        left: Boolean(msg.left),
-        right: Boolean(msg.right),
-        jump: Boolean(msg.jump),
-        resetSeq: Math.max(prev?.resetSeq || 0, Math.floor(Number(msg.resetSeq) || 0)),
-        ts: Date.now(),
-      };
-      if (this._onInputsUpdate) this._onInputsUpdate({ ...this._latestInputs });
-      return;
-    }
-    if (!this.isHost && msg.t === 'state' && msg.s && this._onStateUpdate) {
-      this._onStateUpdate(msg.s);
-    }
+    return this.transport?.mesh.getStatus() || {
+      mode: 'firebase', connectedPeers: 0, totalPeers: 0, rttMs: null, allPeersP2P: false,
+    };
   }
 
   async createRoom({ playerName, colorId, startLevel = 0 } = {}) {
@@ -276,7 +227,6 @@ export class ParkRoomService {
     if (players.length < MIN_PLAYERS) throw new Error(`Cần tối thiểu ${MIN_PLAYERS} người chơi.`);
     if (!players.every((p) => p.ready === true)) throw new Error('Tất cả phải bấm Sẵn sàng.');
 
-    this._latestInputs = {};
     const base = `${ROOT_PATH}/${this.activeRoomCode}`;
     const updates = {
       [`${base}/status`]: 'playing',
@@ -285,66 +235,19 @@ export class ParkRoomService {
     };
     if (initialSnapshot) {
       updates[`${base}/state`] = initialSnapshot;
-      this._lastFbStatus = initialSnapshot.status;
-      this._lastFbLevel = initialSnapshot.levelIndex;
-      if (this.rtcMesh) this.rtcMesh.broadcast({ t: 'state', s: initialSnapshot });
     }
     await update(ref(db), updates);
   }
 
-  sendInput({ left = false, right = false, jump = false, resetSeq = 0 } = {}) {
-    if (!this.activeRoomCode || !this.myUid) return Promise.resolve();
-    const payload = {
-      left: Boolean(left),
-      right: Boolean(right),
-      jump: Boolean(jump),
-      resetSeq: Math.max(0, Math.floor(resetSeq)),
-      ts: Date.now(),
-    };
-
-    if (!this.isHost && this.rtcMesh?.sendToHost({ t: 'input', ...payload }, { reliable: true })) {
-      return Promise.resolve();
-    }
-
-    const now = Date.now();
-    const key = `${payload.left ? 1 : 0}${payload.right ? 1 : 0}${payload.jump ? 1 : 0}_${payload.resetSeq}`;
-    if (key === this._lastInputKey && now - this._lastFbInputAt < FB_INPUT_THROTTLE_MS) {
-      return Promise.resolve();
-    }
-    this._lastInputKey = key;
-    this._lastFbInputAt = now;
-
-    const db = this._requireDb();
-    set(ref(db, `${ROOT_PATH}/${this.activeRoomCode}/inputs/${this.myUid}`), payload).catch(() => {});
-    return Promise.resolve();
+  sendInput(input) {
+    if (!this.isHost) this.transport?.sendInput(input);
   }
 
-  publishState(snapshot, { forceFirebase = false, getFirebaseSnapshot = null } = {}) {
-    if (!this.activeRoomCode || !this.isHost || !snapshot) return Promise.resolve();
-    const now = Date.now();
-
-    const important = snapshot.status !== this._lastFbStatus || snapshot.levelIndex !== this._lastFbLevel;
-    let p2pResult = { sentCount: 0, totalPeers: 0, allSent: false };
-    if (this.rtcMesh) {
-      p2pResult = this.rtcMesh.broadcast({ t: 'state', s: snapshot }, { reliable: important });
-    }
-    const needFb = forceFirebase || important || (!p2pResult.allSent && now - this._lastFbStateAt >= FB_STATE_THROTTLE_MS);
-
-    if (needFb) {
-      this._lastFbStateAt = now;
-      this._lastFbStatus = snapshot.status;
-      this._lastFbLevel = snapshot.levelIndex;
-      const fbSnap = typeof getFirebaseSnapshot === 'function' ? getFirebaseSnapshot() : snapshot;
-      const db = this._requireDb();
-      const base = `${ROOT_PATH}/${this.activeRoomCode}`;
-      update(ref(db), {
-        [`${base}/state`]: fbSnap,
-        [`${base}/status`]: fbSnap.status,
-        [`${base}/currentLevel`]: fbSnap.levelIndex,
-      }).catch(() => {});
-    }
-
-    return Promise.resolve();
+  publishState(snapshot, options) {
+    if (!this.isHost || !this.transport) return Promise.resolve();
+    return this.transport.publish(snapshot, options).catch(error => {
+      console.warn('Game Bui: không thể đồng bộ trạng thái', error.code);
+    });
   }
 
   async setRematch(wantRematch) {
@@ -355,7 +258,6 @@ export class ParkRoomService {
 
   async startRematch({ matchSeq, initialSnapshot, playerUids = [] }) {
     if (!this.activeRoomCode || !this.isHost) return;
-    this._latestInputs = {};
     const db = this._requireDb();
     const base = `${ROOT_PATH}/${this.activeRoomCode}`;
     const updates = {
@@ -366,9 +268,6 @@ export class ParkRoomService {
     };
     if (initialSnapshot) {
       updates[`${base}/state`] = initialSnapshot;
-      this._lastFbStatus = initialSnapshot.status;
-      this._lastFbLevel = initialSnapshot.levelIndex;
-      if (this.rtcMesh) this.rtcMesh.broadcast({ t: 'state', s: initialSnapshot });
     }
     playerUids.forEach((uid) => {
       updates[`${base}/players/${uid}/rematch`] = false;
@@ -376,14 +275,10 @@ export class ParkRoomService {
     await update(ref(db), updates);
   }
 
-  subscribeRoom(roomCode, { onRoomUpdate, onInputsUpdate, onStateUpdate, onRoomDeleted, onNetworkStatusChange } = {}) {
+  subscribeRoom(roomCode, { onRoomUpdate, onInput, onStateUpdate, onRoomDeleted, onNetworkStatusChange } = {}) {
     const db = this._requireDb();
     this._clearListeners();
-
-    this._onInputsUpdate = onInputsUpdate || null;
-    this._onStateUpdate = onStateUpdate || null;
-    this._onNetworkStatusChange = onNetworkStatusChange || null;
-    this._initRtcMesh(roomCode);
+    this.transport?.mesh.destroy();
 
     // Listen only to lightweight room metadata keys (never root room node, which contains high-freq state/inputs/rtc!)
     const roomMeta = {
@@ -396,7 +291,10 @@ export class ParkRoomService {
       usedColors: {},
       state: null,
     };
+    const base = `${ROOT_PATH}/${roomCode}`;
+    this.transport = new RealtimeRoom(this, base, roomMeta, { onInput, onStateUpdate, onNetworkStatusChange });
     let roomDeleted = false;
+    this.unsubscribers.push(() => { roomDeleted = true; });
     let roomReady = false;
     let emitQueued = false;
 
@@ -406,16 +304,15 @@ export class ParkRoomService {
       queueMicrotask(() => {
         emitQueued = false;
         if (roomDeleted) return;
-        if (this.isHost && this.rtcMesh) {
+        if (this.isHost && this.transport) {
           const guestUids = Object.keys(roomMeta.players || {}).filter((uid) => uid !== this.myUid);
-          this.rtcMesh.syncPeers(guestUids);
+          this.transport.mesh.syncPeers(guestUids);
         }
         if (onRoomUpdate) onRoomUpdate({ ...roomMeta });
       });
     };
 
     const metaKeys = ['status', 'config', 'currentLevel', 'matchSeq', 'players', 'usedColors'];
-    const base = `${ROOT_PATH}/${roomCode}`;
 
     const unsubHost = onValue(ref(db, `${base}/hostUid`), (snap) => {
       if (!snap.exists()) {
@@ -455,57 +352,12 @@ export class ParkRoomService {
       });
       this.unsubscribers.push(unsub);
     });
-
-    if (onInputsUpdate) {
-      const unsubInputs = onValue(ref(db, `${ROOT_PATH}/${roomCode}/inputs`), (snap) => {
-        const fbInputs = snap.exists() ? snap.val() : {};
-        Object.entries(fbInputs).forEach(([uid, inp]) => {
-          if (!inp || this.rtcMesh?.isPeerOpen(uid)) return;
-          const prev = this._latestInputs[uid];
-          this._latestInputs[uid] = {
-            ...inp,
-            resetSeq: Math.max(prev?.resetSeq || 0, inp.resetSeq || 0),
-          };
-        });
-        Object.keys(this._latestInputs).forEach((uid) => {
-          if (!fbInputs[uid] && !this.rtcMesh?.isPeerOpen(uid)) delete this._latestInputs[uid];
-        });
-        onInputsUpdate({ ...this._latestInputs });
-      });
-      this.unsubscribers.push(unsubInputs);
-    }
-
-    if (onStateUpdate) {
-      const unsubState = onValue(ref(db, `${ROOT_PATH}/${roomCode}/state`), (snap) => {
-        if (!snap.exists()) return;
-        const val = snap.val();
-        roomMeta.state = val;
-        // Skip routine Firebase state snapshots when P2P is active to prevent rubber-banding
-        const isCritical =
-          val?.status === 'finished' ||
-          val?.status === 'level_clear' ||
-          val?.status === 'resetting' ||
-          val?.levelIndex !== this._lastFbLevel;
-        if (!this.isHost && this.rtcMesh?.isP2PReady() && !isCritical) {
-          return;
-        }
-        this._lastFbLevel = val?.levelIndex ?? this._lastFbLevel;
-        onStateUpdate(val);
-      });
-      this.unsubscribers.push(unsubState);
-    }
   }
 
   async leaveRoom() {
     this._clearListeners();
-    if (this.rtcMesh) { this.rtcMesh.destroy(); this.rtcMesh = null; }
-    this._onInputsUpdate = null;
-    this._onStateUpdate = null;
-    this._onNetworkStatusChange = null;
-    this._latestInputs = {};
-    this._lastFbStateAt = 0;
-    this._lastFbInputAt = 0;
-    this._lastInputKey = '';
+    this.transport?.mesh.destroy();
+    this.transport = null;
 
     for (const dRef of this.disconnectRefs) {
       try { await dRef.cancel(); } catch { /* ignore */ }

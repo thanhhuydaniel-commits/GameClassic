@@ -157,7 +157,7 @@ export class BomberModel {
     this.powerups = [];
     this._inputs = new Map();
     this._idSeq = 1;
-    this._tickSeq = 0;
+    this.tickSeq = 0;
   }
 
   _nextId(prefix) {
@@ -196,7 +196,7 @@ export class BomberModel {
     this.totalSets = totalSets;
     this.mapMode = mapMode && (mapMode === 'random' || MAP_THEMES[mapMode]) ? mapMode : 'random';
     this.currentSet = 1;
-    this._tickSeq = 0;
+    this.tickSeq = 0;
 
     this.players = players.slice(0, 4).map((p, idx) => {
       const spawn = SPAWN_CORNERS[idx % SPAWN_CORNERS.length];
@@ -346,7 +346,7 @@ export class BomberModel {
     const events = [];
     if (dtMs <= 0) return { events };
 
-    this._tickSeq += 1;
+    this.tickSeq += 1;
 
     if (this.status === 'intermission') {
       // Let active explosions finish animating naturally during the end-of-round pause
@@ -395,40 +395,7 @@ export class BomberModel {
       }
     }
 
-    // 1. Process queued bomb placements & player movement (including Bomb Kick)
-    for (let i = 0; i < this.players.length; i += 1) {
-      const p = this.players[i];
-      if (!p.alive) continue;
-
-      const inp = this._inputs.get(p.id);
-      if (!inp) continue;
-
-      if (inp.queuedBomb) {
-        inp.queuedBomb = false;
-        const placed = this.placeBomb(p.id);
-        if (placed) {
-          events.push({ type: 'bomb_placed', playerId: p.id, x: placed.x, y: placed.y, pierce: placed.pierce });
-        }
-      }
-
-      const { dx, dy, preferAxis } = inp;
-      if (dx !== 0 || dy !== 0) {
-        this._movePlayer(p, dx, dy, dtSec, events, true, preferAxis);
-      }
-    }
-
-    // 2. Move sliding (kicked) bombs
-    this._updateSlidingBombs(dtSec, events);
-
-    // 3. Prune bomb passableBy lists once players walk off the bomb tile
-    for (let i = 0; i < this.bombs.length; i += 1) {
-      const b = this.bombs[i];
-      if (!b.passableBy || b.passableBy.length === 0) continue;
-      b.passableBy = b.passableBy.filter((pid) => {
-        const pl = this.players.find((x) => x.id === pid);
-        return pl && pl.alive && overlapsTile(pl.x, pl.y, Math.round(b.x), Math.round(b.y));
-      });
-    }
+    this._stepMovement(dtSec, events);
 
     // 4. Powerup pickups (all 6 types!)
     for (let i = this.powerups.length - 1; i >= 0; i -= 1) {
@@ -631,37 +598,49 @@ export class BomberModel {
     return true;
   }
 
-  /**
-   * Local client-side prediction for Online Guests using exact Host movement physics.
-   * Mutates only `player.x`, `player.y`, `player.dir` (no timers, bombs, or eliminations).
-   */
-  predictPlayerMove(playerId, { dx = 0, dy = 0, preferAxis = null } = {}, rawDtMs = 16) {
-    if (this.status !== 'playing' || this.countdownMs > 0) return null;
-    const player = this.players.find((p) => p.id === String(playerId));
-    if (!player || !player.alive) return null;
-
-    const dtMs = clamp(Number(rawDtMs) || 0, 0, 100);
-    const cdx = clamp(Math.round(dx), -1, 1);
-    const cdy = clamp(Math.round(dy), -1, 1);
-    if (dtMs > 0 && (cdx !== 0 || cdy !== 0)) {
-      this._movePlayer(player, cdx, cdy, dtMs / 1000, null, false, preferAxis);
-    }
-
-    return { x: player.x, y: player.y, dir: player.dir };
+  // Only movement is speculative. Bomb placement, pickups, damage, timers
+  // and the score remain authoritative even when replaying a burst of inputs.
+  predictStep(uid, { dx, dy, preferAxis }, dtMs) {
+    if (this.status !== 'playing' || this.countdownMs > 0) return;
+    this.setPlayerInput(uid, { dx, dy, preferAxis });
+    this._stepMovement(dtMs / 1000, []);
   }
 
-  /**
-   * Resolve a potentially diagonal input ({ dx, dy, preferAxis }) into a single
-   * non-oscillating cardinal direction for both local simulation and Online Guest sync.
-   */
-  resolveCardinalInput(playerId, { dx = 0, dy = 0, preferAxis = null } = {}) {
-    const cdx = clamp(Math.round(dx), -1, 1);
-    const cdy = clamp(Math.round(dy), -1, 1);
-    if (cdx === 0 || cdy === 0) return { dx: cdx, dy: cdy };
-    const player = this.players.find((p) => p.id === String(playerId));
-    if (!player || !player.alive) return { dx: cdx, dy: 0 };
-    const { mx, my } = this._pickCardinalAxis(player, cdx, cdy, preferAxis);
-    return { dx: mx, dy: my };
+  _stepMovement(dtSec, events) {
+    // 1. Process queued bomb placements & player movement (including Bomb Kick)
+    for (let i = 0; i < this.players.length; i += 1) {
+      const p = this.players[i];
+      if (!p.alive) continue;
+
+      const inp = this._inputs.get(p.id);
+      if (!inp) continue;
+
+      if (inp.queuedBomb) {
+        inp.queuedBomb = false;
+        const placed = this.placeBomb(p.id);
+        if (placed) {
+          events.push({ type: 'bomb_placed', playerId: p.id, x: placed.x, y: placed.y, pierce: placed.pierce });
+        }
+      }
+
+      const { dx, dy, preferAxis } = inp;
+      if (dx !== 0 || dy !== 0) {
+        this._movePlayer(p, dx, dy, dtSec, events, true, preferAxis);
+      }
+    }
+
+    // 2. Move sliding (kicked) bombs
+    this._updateSlidingBombs(dtSec, events);
+
+    // 3. Prune bomb passableBy lists once players walk off the bomb tile
+    for (let i = 0; i < this.bombs.length; i += 1) {
+      const b = this.bombs[i];
+      if (!b.passableBy || b.passableBy.length === 0) continue;
+      b.passableBy = b.passableBy.filter((pid) => {
+        const pl = this.players.find((x) => x.id === pid);
+        return pl && pl.alive && overlapsTile(pl.x, pl.y, Math.round(b.x), Math.round(b.y));
+      });
+    }
   }
 
   _pickCardinalAxis(player, dx, dy, preferAxis = null) {
@@ -1107,6 +1086,7 @@ export class BomberModel {
     const theme = MAP_THEMES[this.mapId] || MAP_THEMES.meadow;
     return {
       status: this.status,
+      tickSeq: this.tickSeq,
       currentSet: this.currentSet,
       totalSets: this.totalSets,
       duration: this.duration,
@@ -1155,13 +1135,16 @@ export class BomberModel {
       }
     }
 
-    const compactPlayers = this.players.map((p) => ({
+    const compactPlayers = this.players.map((p, i) => ({
+      ...(i === 0 && { match: this.matchSeq || 1 }),
+      ack: p.ack || 0,
+      held: p.held || 0,
       id: p.id,
       name: p.name,
       color: p.color,
       isBot: p.isBot,
-      x: Math.round(p.x * 100) / 100,
-      y: Math.round(p.y * 100) / 100,
+      x: p.x,
+      y: p.y,
       dir: p.dir,
       alive: p.alive,
       maxBombs: p.maxBombs,
@@ -1180,6 +1163,7 @@ export class BomberModel {
     }));
 
     const compactBombs = this.bombs.map((b) => ({
+      passMask: this.players.reduce((mask, p, i) => b.passableBy?.includes(p.id) ? mask | (1 << i) : mask, 0),
       id: b.id,
       ownerId: b.ownerId,
       x: Math.round(b.x * 100) / 100,
@@ -1224,7 +1208,7 @@ export class BomberModel {
       roundWinnerId: this.roundWinnerId || '',
       roundEndReason: this.roundEndReason || '',
       grid: flatGrid,
-      tickSeq: this._tickSeq,
+      tickSeq: this.tickSeq,
     };
 
     return { base, compactPlayers, compactBombs, compactExplosions, compactPowerups };
@@ -1260,6 +1244,7 @@ export class BomberModel {
   applySnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') return this.getState();
 
+    this._inputs.clear();
     this.status = snapshot.status || 'playing';
     this.currentSet = Number(snapshot.currentSet) || 1;
     this.totalSets = Number(snapshot.totalSets) || 3;
@@ -1279,7 +1264,7 @@ export class BomberModel {
     this.suddenDeathIndex = Number(snapshot.suddenDeathIndex) || 0;
     this.roundWinnerId = snapshot.roundWinnerId || null;
     this.roundEndReason = snapshot.roundEndReason || '';
-    this._tickSeq = Number(snapshot.tickSeq) || 0;
+    this.tickSeq = Number(snapshot.tickSeq) || 0;
 
     if (typeof snapshot.grid === 'string' && snapshot.grid.length === GRID_COLS * GRID_ROWS) {
       this.grid = Array.from({ length: GRID_ROWS }, (_, y) =>
@@ -1314,7 +1299,9 @@ export class BomberModel {
         const bx = Math.round(Number(b.x) || 0);
         const by = Math.round(Number(b.y) || 0);
         const passableBy = this.players
-          .filter((p) => p.alive && overlapsTile(p.x, p.y, bx, by))
+          .filter((p, i) => Number.isInteger(b.passMask)
+            ? (b.passMask & (1 << i)) !== 0
+            : p.alive && overlapsTile(p.x, p.y, bx, by))
           .map((p) => p.id);
         return {
           ...b,
