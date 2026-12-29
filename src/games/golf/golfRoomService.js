@@ -9,7 +9,8 @@ import {
   runTransaction,
 } from 'firebase/database';
 import { ensureAnonymousUser, getFirebaseServices, isFirebaseConfigured } from '../../core/firebase.js';
-import { normalizeRoomCode, sanitizePlayerName } from '../../core/roomService.js';
+import { generateRoomCode, normalizeRoomCode } from '../../core/roomCode.js';
+import { sanitizePlayerName } from '../../core/roomService.js';
 import { RtcStarMesh } from '../../core/rtcMesh.js';
 import {
   MIN_PLAYERS,
@@ -22,17 +23,8 @@ import {
 
 export { normalizeRoomCode, sanitizePlayerName };
 
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOT_PATH = 'golfRooms';
 const FB_STATE_THROTTLE_MS = 90;
-
-function generateRoomCode() {
-  let code = '';
-  for (let i = 0; i < 5; i += 1) {
-    code += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)];
-  }
-  return code;
-}
 
 function pickBalancedTeam(playersMap, teamMode) {
   if (teamMode === TEAM_MODES.SOLO) return TEAMS.SOLO;
@@ -240,7 +232,7 @@ export class GolfRoomService {
     const roomCode = normalizeRoomCode(rawCode);
 
     if (roomCode.length < 4) {
-      throw new Error('Mã phòng không hợp lệ (4–6 ký tự).');
+      throw new Error('Vui lòng nhập mã phòng gồm 4 chữ số.');
     }
 
     await this.leaveRoom();

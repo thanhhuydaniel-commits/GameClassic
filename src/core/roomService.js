@@ -10,26 +10,9 @@ import {
   runTransaction,
 } from 'firebase/database';
 import { ensureAnonymousUser, getFirebaseServices, isFirebaseConfigured } from './firebase.js';
+import { generateRoomCode, normalizeRoomCode } from './roomCode.js';
 
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ROOM_CODE_LENGTH = 5;
-
-function generateRoomCode() {
-  let code = '';
-  for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
-    const idx = Math.floor(Math.random() * ROOM_ALPHABET.length);
-    code += ROOM_ALPHABET[idx];
-  }
-  return code;
-}
-
-export function normalizeRoomCode(raw) {
-  return String(raw || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 6);
-}
+export { normalizeRoomCode };
 
 export function sanitizePlayerName(raw, fallback = 'Người chơi') {
   const cleaned = String(raw || '')
@@ -119,7 +102,7 @@ export class RoomService {
     const roomCode = normalizeRoomCode(rawCode);
 
     if (roomCode.length < 4) {
-      throw new Error('Mã phòng không hợp lệ (cần 4–6 ký tự).');
+      throw new Error('Vui lòng nhập mã phòng gồm 4 chữ số.');
     }
 
     await this.leaveRoom();

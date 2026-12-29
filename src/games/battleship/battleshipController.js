@@ -715,7 +715,7 @@ export class BattleshipController {
     this.view.setRoomFeedback('');
     const code = normalizeRoomCode(rawCode);
     if (code.length < 4) {
-      this.view.setRoomFeedback('Vui lòng nhập mã phòng gồm 4–6 ký tự.');
+      this.view.setRoomFeedback('Vui lòng nhập mã phòng gồm 4 chữ số.');
       return;
     }
 

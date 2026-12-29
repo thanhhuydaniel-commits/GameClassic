@@ -833,7 +833,7 @@ export class GolfController {
     this.view.setFeedback('');
     const code = normalizeRoomCode(rawCode);
     if (code.length < 4) {
-      this.view.setFeedback('Vui lòng nhập mã phòng gồm 4–6 ký tự.');
+      this.view.setFeedback('Vui lòng nhập mã phòng gồm 4 chữ số.');
       return;
     }
 

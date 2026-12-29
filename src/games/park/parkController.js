@@ -301,7 +301,7 @@ export class ParkController {
     }
     const code = normalizeRoomCode(rawCode);
     if (code.length < 4) {
-      this.view.setFeedback('Nhập mã phòng 5 ký tự để vào.', true);
+      this.view.setFeedback('Vui lòng nhập mã phòng gồm 4 chữ số.', true);
       return;
     }
     const playerName = sanitizePlayerName(this.view.nicknameInput.value, 'Đồng đội');

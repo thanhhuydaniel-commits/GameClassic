@@ -9,22 +9,14 @@ import {
   runTransaction,
 } from 'firebase/database';
 import { ensureAnonymousUser, getFirebaseServices, isFirebaseConfigured } from '../../core/firebase.js';
-import { normalizeRoomCode, sanitizePlayerName } from '../../core/roomService.js';
+import { generateRoomCode, normalizeRoomCode } from '../../core/roomCode.js';
+import { sanitizePlayerName } from '../../core/roomService.js';
 import { RealtimeRoom } from '../../core/realtimeRoom.js';
 import { MIN_PLAYERS, MAX_PLAYERS, TOTAL_LEVELS, PLAYER_COLORS } from './parkConstants.js';
 
 export { normalizeRoomCode, sanitizePlayerName };
 
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOT_PATH = 'parkRooms';
-
-function generateRoomCode() {
-  let code = '';
-  for (let i = 0; i < 5; i += 1) {
-    code += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)];
-  }
-  return code;
-}
 
 /**
  * ParkRoomService — Firebase RTDB + WebRTC P2P Star-Mesh service for Bui Park (`parkRooms/$roomId`).
@@ -112,7 +104,7 @@ export class ParkRoomService {
     const db = this._requireDb();
     const user = await ensureAnonymousUser();
     const roomCode = normalizeRoomCode(rawCode);
-    if (roomCode.length < 4) throw new Error('Mã phòng không hợp lệ (4–6 ký tự).');
+    if (roomCode.length < 4) throw new Error('Vui lòng nhập mã phòng gồm 4 chữ số.');
 
     await this.leaveRoom();
 

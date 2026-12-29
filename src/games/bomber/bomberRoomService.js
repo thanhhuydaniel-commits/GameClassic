@@ -9,22 +9,14 @@ import {
   runTransaction,
 } from 'firebase/database';
 import { ensureAnonymousUser, getFirebaseServices, isFirebaseConfigured } from '../../core/firebase.js';
-import { normalizeRoomCode, sanitizePlayerName } from '../../core/roomService.js';
+import { generateRoomCode, normalizeRoomCode } from '../../core/roomCode.js';
+import { sanitizePlayerName } from '../../core/roomService.js';
 import { RealtimeRoom } from '../../core/realtimeRoom.js';
 import { MAX_PLAYERS, MIN_PLAYERS, PLAYER_COLORS } from './bomberConstants.js';
 
 export { normalizeRoomCode, sanitizePlayerName };
 
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOT_PATH = 'bomberRooms';
-
-function generateRoomCode() {
-  let code = '';
-  for (let i = 0; i < 5; i += 1) {
-    code += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)];
-  }
-  return code;
-}
 
 /**
  * BomberRoomService — Dedicated Firebase RTDB + WebRTC P2P Star-Mesh service for Boom Arena (`bomberRooms/$roomId`).
@@ -127,7 +119,7 @@ export class BomberRoomService {
     const roomCode = normalizeRoomCode(rawCode);
 
     if (roomCode.length < 4) {
-      throw new Error('Mã phòng không hợp lệ (4–6 ký tự).');
+      throw new Error('Vui lòng nhập mã phòng gồm 4 chữ số.');
     }
 
     await this.leaveRoom();

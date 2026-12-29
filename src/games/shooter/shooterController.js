@@ -517,7 +517,7 @@ export class ShooterController {
     this._saveNickname(rawName);
     const code = normalizeRoomCode(rawCode);
     if (code.length < 4) {
-      this.view.setFeedback('Vui lòng nhập mã phòng 4–6 ký tự.');
+      this.view.setFeedback('Vui lòng nhập mã phòng gồm 4 chữ số.');
       return;
     }
 

@@ -593,12 +593,13 @@
                   <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
 
                   <form id="join-room-form" class="join-form" novalidate>
-                    <label for="room-code-input" class="sr-only">Mã phòng 5 ký tự</label>
+                    <label for="room-code-input" class="sr-only">Mã phòng 4 chữ số</label>
                     <input
                       id="room-code-input"
                       type="text"
                       class="text-input code-input"
-                      placeholder="Nhập mã phòng (VD: AB3K9)"
+                      inputmode="numeric"
+                      placeholder="Nhập mã phòng 4 số"
                       maxlength="6"
                       autocomplete="off"
                       autocapitalize="characters"
@@ -613,7 +614,7 @@
                   <div class="room-code-display">
                     <div>
                       <span class="room-code-label">Mã phòng</span>
-                      <strong id="active-room-code" class="room-code-value">-----</strong>
+                      <strong id="active-room-code" class="room-code-value">----</strong>
                     </div>
                     <div class="room-code-actions">
                       <span class="room-badge" id="room-state-badge">Phòng chờ</span>
@@ -886,7 +887,8 @@
                           id="shooter-room-code-input"
                           type="text"
                           class="text-input code-input"
-                          placeholder="Nhập mã phòng (VD: K7P2M)"
+                          inputmode="numeric"
+                          placeholder="Nhập mã phòng 4 số"
                           maxlength="6"
                           autocomplete="off"
                           autocapitalize="characters"
@@ -901,7 +903,7 @@
                       <div class="room-code-display">
                         <div>
                           <span class="room-code-label">Mã phòng · <span id="shooter-waiting-config-summary">3 set · 30s/set</span></span>
-                          <strong id="shooter-active-room-code" class="room-code-value">-----</strong>
+                          <strong id="shooter-active-room-code" class="room-code-value">----</strong>
                         </div>
                         <div class="room-code-actions">
                           <span class="room-badge room-badge--live" id="shooter-room-count-badge">1/6 người</span>
@@ -1132,12 +1134,13 @@
                   <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
 
                   <form id="chess-join-room-form" class="join-form" novalidate>
-                    <label for="chess-room-code-input" class="sr-only">Mã phòng 5 ký tự</label>
+                    <label for="chess-room-code-input" class="sr-only">Mã phòng 4 chữ số</label>
                     <input
                       id="chess-room-code-input"
                       type="text"
                       class="text-input code-input"
-                      placeholder="Nhập mã phòng (VD: CH5K9)"
+                      inputmode="numeric"
+                      placeholder="Nhập mã phòng 4 số"
                       maxlength="6"
                       autocomplete="off"
                       autocapitalize="characters"
@@ -1152,7 +1155,7 @@
                   <div class="room-code-display">
                     <div>
                       <span class="room-code-label">Mã phòng</span>
-                      <strong id="chess-active-room-code" class="room-code-value">-----</strong>
+                      <strong id="chess-active-room-code" class="room-code-value">----</strong>
                     </div>
                     <div class="room-code-actions">
                       <span class="room-badge" id="chess-room-state-badge">Phòng chờ</span>
@@ -1470,7 +1473,8 @@
                           id="bomber-room-code-input"
                           type="text"
                           class="text-input code-input"
-                          placeholder="Nhập mã phòng (VD: BM4K7)"
+                          inputmode="numeric"
+                          placeholder="Nhập mã phòng 4 số"
                           maxlength="6"
                           autocomplete="off"
                           autocapitalize="characters"
@@ -1485,7 +1489,7 @@
                       <div class="room-code-display">
                         <div>
                           <span class="room-code-label">Mã phòng · <span id="bomber-waiting-config-summary">3 hiệp · 90s/hiệp</span></span>
-                          <strong id="bomber-active-room-code" class="room-code-value">-----</strong>
+                          <strong id="bomber-active-room-code" class="room-code-value">----</strong>
                         </div>
                         <div class="room-code-actions">
                           <span class="room-badge room-badge--live" id="bomber-room-count-badge">1/4 người</span>
@@ -1728,12 +1732,13 @@
                   <div class="divider-label"><span>hoặc vào phòng bằng mã</span></div>
 
                   <form id="bs-join-room-form" class="join-form" novalidate>
-                    <label for="bs-room-code-input" class="sr-only">Mã phòng 5 ký tự</label>
+                    <label for="bs-room-code-input" class="sr-only">Mã phòng 4 chữ số</label>
                     <input
                       id="bs-room-code-input"
                       type="text"
                       class="text-input code-input"
-                      placeholder="Nhập mã phòng (VD: BS7K2)"
+                      inputmode="numeric"
+                      placeholder="Nhập mã phòng 4 số"
                       maxlength="6"
                       autocomplete="off"
                       autocapitalize="characters"
@@ -1748,7 +1753,7 @@
                   <div class="room-code-display">
                     <div>
                       <span class="room-code-label">Mã phòng</span>
-                      <strong id="bs-active-room-code" class="room-code-value">-----</strong>
+                      <strong id="bs-active-room-code" class="room-code-value">----</strong>
                     </div>
                     <div class="room-code-actions">
                       <span class="room-badge" id="bs-room-state-badge">Phòng chờ</span>
@@ -2082,7 +2087,8 @@
                           id="golf-room-code-input"
                           type="text"
                           class="text-input code-input"
-                          placeholder="Nhập mã phòng (VD: GF8K2)"
+                          inputmode="numeric"
+                          placeholder="Nhập mã phòng 4 số"
                           maxlength="6"
                           autocomplete="off"
                           autocapitalize="characters"
@@ -2097,7 +2103,7 @@
                       <div class="room-code-display">
                         <div>
                           <span class="room-code-label">Mã phòng · <span id="golf-waiting-config-summary">Solo · 6 hố</span></span>
-                          <strong id="golf-active-room-code" class="room-code-value">-----</strong>
+                          <strong id="golf-active-room-code" class="room-code-value">----</strong>
                         </div>
                         <div class="room-code-actions">
                           <span class="room-badge room-badge--live" id="golf-room-count-badge">1/6 người</span>
@@ -2331,7 +2337,8 @@
                           id="park-room-code-input"
                           type="text"
                           class="text-input code-input"
-                          placeholder="Nhập mã phòng (VD: PK8A2)"
+                          inputmode="numeric"
+                          placeholder="Nhập mã phòng 4 số"
                           maxlength="6"
                           autocomplete="off"
                           autocapitalize="characters"
@@ -2346,7 +2353,7 @@
                       <div class="room-code-display">
                         <div>
                           <span class="room-code-label">Mã phòng · <span id="park-waiting-config-summary">Bắt đầu Màn 1</span></span>
-                          <strong id="park-active-room-code" class="room-code-value">-----</strong>
+                          <strong id="park-active-room-code" class="room-code-value">----</strong>
                         </div>
                         <div class="room-code-actions">
                           <span class="room-badge room-badge--live" id="park-room-count-badge">1/6 người</span>
